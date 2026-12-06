@@ -20,42 +20,48 @@ $myRequests = $stmt->fetchAll();
     <meta charset="UTF-8">
     <title>My Requests - MOSAIC</title>
     <style>
-        /* Simple, natural CSS */
         body { font-family: Arial, sans-serif; background-color: #f4f4f4; margin: 0; color: #333; }
         .navbar { background-color: #0056b3; color: white; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; }
         .navbar h2 { margin: 0; font-size: 20px; font-weight: normal; }
         .navbar a { color: white; text-decoration: none; background-color: #d9534f; padding: 8px 15px; border-radius: 3px; font-size: 14px; }
         
+        /* Bell Icon Style */
+        .notif-link { position: relative; display: inline-block; margin-right: 15px; text-decoration: none; color: white; font-size: 24px; }
+        .notif-badge { position: absolute; top: -5px; right: -10px; background: red; color: white; border-radius: 50%; padding: 2px 6px; font-size: 12px; font-weight: bold; }
+
         .container { max-width: 800px; margin: 30px auto; padding: 15px; }
         h2 { color: #333; font-size: 24px; margin-bottom: 20px; }
-        
         .success-msg { background-color: #dff0d8; color: #3c763d; padding: 15px; border: 1px solid #d6e9c6; margin-bottom: 20px; text-align: center; }
-        
         .request-card { background: #ffffff; border: 1px solid #ddd; border-radius: 4px; padding: 20px; margin-bottom: 20px; }
-        
         .request-header { border-bottom: 1px solid #eee; padding-bottom: 10px; margin-bottom: 15px; }
         .ref-num { color: #0056b3; font-weight: bold; font-size: 16px; }
         .request-header h3 { margin: 5px 0 0 0; font-size: 18px; color: #222; }
-        .status-badge { background: #eee; color: #333; padding: 5px 10px; border-radius: 3px; font-size: 14px; font-weight: bold; display: inline-block; float: right; }
-        
+        .status-badge { background: #f8d7da; color: #842029; padding: 5px 10px; border-radius: 3px; font-size: 14px; font-weight: bold; display: inline-block; float: right; }
         .details p { font-size: 15px; color: #555; margin: 5px 0; }
-        
         .officer-remarks { background-color: #fffff0; border: 1px solid #ffeb3b; padding: 15px; margin-top: 15px; font-size: 15px; }
-        
+        .decline-reason { background-color: #ffebee; border: 1px solid #c62828; padding: 15px; margin-top: 15px; font-size: 15px; }
         .timeline-container { margin-top: 20px; padding-top: 15px; border-top: 1px solid #eee; }
         .timeline-title { font-weight: bold; margin-bottom: 10px; font-size: 15px; color: #333; }
         .timeline { list-style: none; padding: 0; margin: 0; border-left: 2px solid #ccc; margin-left: 10px; }
         .timeline li { position: relative; padding-left: 20px; margin-bottom: 15px; font-size: 15px; }
         .timeline li::before { content: ''; position: absolute; left: -6px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background-color: #0056b3; }
         .timeline li span.date { font-size: 12px; color: #777; display: block; margin-top: 2px; }
-        
         .back-link { display: inline-block; margin-bottom: 15px; color: #0056b3; text-decoration: none; font-size: 14px; }
     </style>
 </head>
 <body>
     <div class="navbar">
         <h2>MOSAIC Platform</h2>
-        <a href="core/handleForms.php?logout=1">Logout</a>
+        <div style="display: flex; align-items: center;">
+            <a href="notifications.php" class="notif-link">
+                &#128276;
+                <?php 
+                    $unread = getUnreadNotificationCount($pdo, $_SESSION['user_id']);
+                    if ($unread > 0) { echo "<span class='notif-badge'>$unread</span>"; }
+                ?>
+            </a>
+            <a href="core/handleForms.php?logout=1">Logout</a>
+        </div>
     </div>
 
     <div class="container">
@@ -68,7 +74,6 @@ $myRequests = $stmt->fetchAll();
 
         <?php if (count($myRequests) > 0) {
             foreach ($myRequests as $row) { 
-                // Fetch history for this specific request
                 $history_sql = "SELECT * FROM Request_Status_History WHERE request_id = ? ORDER BY created_at ASC";
                 $history_stmt = $pdo->prepare($history_sql);
                 $history_stmt->execute([$row['id']]);
@@ -87,7 +92,6 @@ $myRequests = $stmt->fetchAll();
                     <p style="font-size: 13px; color: #888; margin-top: 10px;">Submitted on: <?php echo date('F j, Y, g:i a', strtotime($row['created_at'])); ?></p>
                 </div>
 
-                <!-- OFFICER INSTRUCTIONS (Simple version) -->
                 <?php if (!empty($row['officer_remarks'])) { ?>
                     <div class="officer-remarks">
                         <strong style="color: #d9534f;">Instructions from Officer:</strong><br>
@@ -95,7 +99,13 @@ $myRequests = $stmt->fetchAll();
                     </div>
                 <?php } ?>
 
-                <!-- TIMELINE SECTION -->
+                <?php if ($row['status'] == 'Declined' && !empty($row['decline_reason'])) { ?>
+                    <div class="decline-reason">
+                        <strong style="color: #c62828;">Reason for Decline:</strong><br>
+                        <span style="color: #c62828;"><?php echo nl2br(htmlspecialchars($row['decline_reason'])); ?></span>
+                    </div>
+                <?php } ?>
+
                 <div class="timeline-container">
                     <div class="timeline-title">Request Progress Timeline</div>
                     <ul class="timeline">
