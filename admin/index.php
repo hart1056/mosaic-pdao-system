@@ -16,72 +16,77 @@ $pendingUsers = getPendingUsers($pdo);
     <meta charset="UTF-8">
     <title>PDAO Dashboard - MOSAIC</title>
     <style>
-        body { font-family: Arial, sans-serif; background-color: #f8f9fa; margin: 0; }
+        body { font-family: Arial, sans-serif; background-color: #f4f4f4; margin: 0; color: #333; }
         
-        /* Blue Navbar */
-        .navbar { background-color: #0d6efd; color: white; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; }
-        .navbar h2 { margin: 0; font-size: 20px; font-weight: normal; }
-        .navbar a { color: white; text-decoration: none; background-color: #dc3545; padding: 8px 15px; border-radius: 3px; font-size: 14px; }
+        /* Flat Top Navbar */
+        .navbar { background-color: #0056b3; color: white; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; border-bottom: 4px solid #ad1457; }
+        .navbar h2 { margin: 0; font-size: 20px; font-weight: normal; text-transform: uppercase; letter-spacing: 1px; }
+        .navbar a { color: white; text-decoration: none; background-color: #d9534f; padding: 8px 15px; border-radius: 2px; font-size: 14px; font-weight: bold; }
         
-        .container { padding: 30px; max-width: 1000px; margin: auto; }
+        .notif-link { position: relative; display: inline-block; margin-right: 15px; text-decoration: none; color: white; font-size: 20px; }
+        .notif-badge { position: absolute; top: -5px; right: -10px; background: red; color: white; border-radius: 50%; padding: 2px 6px; font-size: 12px; font-weight: bold; }
+
+        .container { padding: 30px; max-width: 1100px; margin: auto; }
         
-        /* Action Buttons */
-        .action-bar { margin-bottom: 30px; display: flex; gap: 15px; }
+        /* Flat Buttons */
+        .action-bar { margin-bottom: 30px; display: flex; gap: 10px; flex-wrap: wrap; }
+        .btn-pink { background-color: #f8d7da; color: #842029; padding: 10px 20px; text-decoration: none; border: 1px solid #f5c2c7; border-radius: 2px; font-weight: bold; font-size: 14px; text-transform: uppercase; }
+        .btn-blue { background-color: #0056b3; color: white; padding: 10px 20px; text-decoration: none; border-radius: 2px; font-weight: bold; font-size: 14px; text-transform: uppercase; }
         
-        /* Light Pink Button */
-        .btn-pink { background-color: #f8d7da; color: #842029; padding: 12px 20px; text-decoration: none; border-radius: 4px; font-weight: bold; font-size: 16px; border: 1px solid #f5c2c7; }
-        .btn-pink:hover { background-color: #f1aeb5; }
+        /* Flat Tables */
+        table { width: 100%; border-collapse: collapse; background-color: white; margin-bottom: 30px; border: 1px solid #ccc; }
+        th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #eee; font-size: 14px; }
+        th { background-color: #e9ecef; color: #333; text-transform: uppercase; font-size: 12px; letter-spacing: 0.5px; }
         
-        /* Standard Blue Button */
-        .btn-blue { background-color: #0d6efd; color: white; padding: 12px 20px; text-decoration: none; border-radius: 4px; font-weight: bold; font-size: 16px; }
-        .btn-blue:hover { background-color: #0b5ed7; }
+        /* Flat Forms */
+        .form-box { background: white; padding: 20px; border: 1px solid #ccc; margin-bottom: 30px; }
+        .form-box h3 { margin-top: 0; font-size: 16px; text-transform: uppercase; color: #0056b3; border-bottom: 1px solid #eee; padding-bottom: 10px; margin-bottom: 15px;}
+        .form-box input { padding: 10px; border: 1px solid #aaa; border-radius: 2px; font-size: 14px; margin-right: 10px; }
+        .form-box button { background-color: #0056b3; color: white; padding: 10px 15px; border: none; border-radius: 2px; font-weight: bold; cursor: pointer; text-transform: uppercase; font-size: 12px; }
         
-        /* Simple Table */
-        table { width: 100%; border-collapse: collapse; background-color: white; margin-bottom: 30px; border: 1px solid #dee2e6; }
-        th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #dee2e6; font-size: 15px; }
-        th { background-color: #e9ecef; color: #333; font-weight: bold; }
+        .status-active { color: #155724; font-weight: bold; }
+        .status-suspended { color: #721c24; font-weight: bold; }
         
-        /* Forms */
-        .form-box { background: white; padding: 20px; border: 1px solid #dee2e6; border-radius: 4px; margin-bottom: 30px; }
-        .form-box h3 { margin-top: 0; font-size: 18px; color: #333; }
-        .form-box input { padding: 8px 10px; border: 1px solid #ccc; border-radius: 3px; font-size: 14px; margin-right: 10px; }
-        .form-box button { background-color: #0d6efd; color: white; padding: 8px 15px; border: none; border-radius: 3px; font-weight: bold; cursor: pointer; font-size: 14px; }
-        
-        /* Status Colors */
-        .status-active { color: #198754; font-weight: bold; }
-        .status-suspended { color: #dc3545; font-weight: bold; }
-        
-        h3 { color: #333; font-size: 20px; margin-bottom: 15px; }
-        .btn-approve { background-color: #198754; color: white; padding: 6px 12px; border: none; border-radius: 3px; cursor: pointer; font-size: 13px; }
+        h3 { color: #333; font-size: 18px; margin-bottom: 15px; text-transform: uppercase; border-left: 4px solid #ad1457; padding-left: 10px; }
+        .btn-approve { background-color: #155724; color: white; padding: 6px 12px; border: none; border-radius: 2px; cursor: pointer; font-size: 12px; font-weight: bold; }
     </style>
 </head>
 <body>
     <div class="navbar">
         <h2>MOSAIC: PDAO Dashboard</h2>
-        <a href="../core/handleForms.php?logout=1">Logout</a>
+        <div style="display: flex; align-items: center;">
+            <a href="../notifications.php" class="notif-link">
+                &#128276;
+                <?php 
+                    $unread = getUnreadNotificationCount($pdo, $_SESSION['user_id']);
+                    if ($unread > 0) { echo "<span class='notif-badge'>$unread</span>"; }
+                ?>
+            </a>
+            <a href="../core/handleForms.php?logout=1">Logout</a>
+        </div>
     </div>
 
     <div class="container">
-        <!-- ACTION BUTTONS -->
         <div class="action-bar">
-            <a href="announcements.php" class="btn-pink">Manage Announcements</a>
-            <a href="requests.php" class="btn-blue">View All Requests Inbox</a>
+            <a href="announcements.php" class="btn-pink">Announcements</a>
+            <a href="audit-logs.php" class="btn-pink">Audit Logs</a>
+            <a href="calendar.php" class="btn-pink">Calendar</a>
+            <a href="requests.php" class="btn-blue">Requests Inbox</a>
+            <a href="../discussion.php" class="btn-blue">Discussion Board</a>
         </div>
 
-        <!-- CREATE ASSISTANT FORM -->
         <div class="form-box">
-            <h3>Create PDAO Assistant Account</h3>
-            <?php if(isset($_GET['success']) && $_GET['success'] == 'assistant_created') { echo "<p style='color: green; font-size: 14px;'>Assistant account created successfully!</p>"; } ?>
+            <h3>Create Assistant Account</h3>
+            <?php if(isset($_GET['success']) && $_GET['success'] == 'assistant_created') { echo "<p style='color: green; font-size: 14px; font-weight:bold;'>Assistant account created!</p>"; } ?>
             <form action="../core/handleForms.php" method="POST" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
                 <input type="text" name="full_name" placeholder="Full Name" required style="flex: 1;">
                 <input type="text" name="username" placeholder="Username" required style="flex: 1;">
                 <input type="password" name="password" placeholder="Password" required style="flex: 1;">
-                <button type="submit" name="createAssistantBtn">Create Account</button>
+                <button type="submit" name="createAssistantBtn">Create</button>
             </form>
         </div>
 
-        <!-- PENDING REGISTRATIONS -->
-        <h3 style="color: #dc3545;">Pending Registrations</h3>
+        <h3>Pending Registrations</h3>
         <table>
             <thead><tr><th>Full Name</th><th>Username</th><th>Role</th><th>Action</th></tr></thead>
             <tbody>
@@ -104,7 +109,6 @@ $pendingUsers = getPendingUsers($pdo);
             </tbody>
         </table>
 
-        <!-- ACTIVE USERS -->
         <h3>Active Users</h3>
         <table>
             <thead><tr><th>ID</th><th>Full Name</th><th>Role</th><th>Status</th></tr></thead>
