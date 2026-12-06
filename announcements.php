@@ -27,6 +27,11 @@ $announcements = $stmt->fetchAll();
         .navbar { background-color: #0056b3; color: white; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; }
         .navbar h2 { margin: 0; font-size: 20px; font-weight: normal; }
         .navbar a { color: white; text-decoration: none; background-color: #d9534f; padding: 8px 15px; border-radius: 3px; font-size: 14px; }
+        
+        /* Bell Icon Style */
+        .notif-link { position: relative; display: inline-block; margin-right: 15px; text-decoration: none; color: white; font-size: 24px; }
+        .notif-badge { position: absolute; top: -5px; right: -10px; background: red; color: white; border-radius: 50%; padding: 2px 6px; font-size: 12px; font-weight: bold; }
+
         .container { max-width: 900px; margin: 30px auto; padding: 15px; }
         .back-link { display: inline-block; margin-bottom: 15px; color: #0056b3; text-decoration: none; font-size: 14px; }
         h2 { color: #333; font-size: 22px; margin-bottom: 15px; }
@@ -41,7 +46,16 @@ $announcements = $stmt->fetchAll();
 <body>
     <div class="navbar">
         <h2>MOSAIC Platform</h2>
-        <a href="core/handleForms.php?logout=1">Logout</a>
+        <div style="display: flex; align-items: center;">
+            <a href="notifications.php" class="notif-link">
+                &#128276;
+                <?php 
+                    $unread = getUnreadNotificationCount($pdo, $_SESSION['user_id']);
+                    if ($unread > 0) { echo "<span class='notif-badge'>$unread</span>"; }
+                ?>
+            </a>
+            <a href="core/handleForms.php?logout=1">Logout</a>
+        </div>
     </div>
 
     <div class="container">
