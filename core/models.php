@@ -28,4 +28,12 @@ function getPendingUsers($pdo) {
     $stmt->execute();
     return $stmt->fetchAll();
 }
+// Count unread notifications for the bell icon
+function getUnreadNotificationCount($pdo, $user_id) {
+    $sql = "SELECT COUNT(*) as count FROM Notifications WHERE user_id = ? AND is_read = 0";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$user_id]);
+    $result = $stmt->fetch();
+    return $result['count'];
+}
 ?>
