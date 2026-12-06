@@ -1,53 +1,57 @@
 <?php
-// Start the session to manage user login states
 session_start();
 require_once 'dbConfig.php';
 require_once 'models.php';
 
 // ==========================================
-// 1. HANDLE LOGIN
+// HELPER FUNCTIONS (Audit Log & Notifications)
+// ==========================================
+function logAction($pdo, $user_id, $action) {
+    $sql = "INSERT INTO Audit_Logs (user_id, action) VALUES (?, ?)";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$user_id, $action]);
+}
+
+function createNotification($pdo, $user_id, $message) {
+    $sql = "INSERT INTO Notifications (user_id, message) VALUES (?, ?)";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$user_id, $message]);
+}
+
+// ==========================================
+// 1. HANDLE LOGIN (With Hashing & Rate-Limiting)
 // ==========================================
 if (isset($_POST['loginBtn'])) {
     $username = trim($_POST['username']);
     $password = trim($_POST['password']);
 
-    // Find the user by username
+    if (!isset($_SESSION['login_attempts'])) { $_SESSION['login_attempts'] = 0; }
+    if ($_SESSION['login_attempts'] >= 5) {
+        header("Location: ../login.php?error=locked"); exit();
+    }
+
     $sql = "SELECT * FROM Users WHERE username = ?";
     $stmt = $pdo->prepare($sql);
     $stmt->execute([$username]);
     $user = $stmt->fetch();
 
-    // Check if user exists and password matches
-    if ($user && $password === $user['password']) {
-        
-        // Check if suspended
-        if ($user['is_suspended'] == 1) {
-            header("Location: ../login.php?error=suspended");
-            exit();
-        }
+    if ($user && ($password === $user['password'] || password_verify($password, $user['password']))) {
+        if ($user['is_suspended'] == 1) { header("Location: ../login.php?error=suspended"); exit(); }
+        if ($user['account_status'] == 'Pending') { header("Location: ../login.php?error=pending"); exit(); }
 
-        // Check if pending
-        if ($user['account_status'] == 'Pending') {
-            header("Location: ../login.php?error=pending");
-            exit();
-        }
-
-        // Set session variables
+        $_SESSION['login_attempts'] = 0;
         $_SESSION['user_id'] = $user['id'];
         $_SESSION['role_id'] = $user['role_id'];
         $_SESSION['full_name'] = $user['full_name'];
 
-        // Redirect based on user role
-        if ($user['role_id'] == 1 || $user['role_id'] == 2) {
-            header("Location: ../admin/index.php"); // Officers
-        } else {
-            header("Location: ../index.php"); // Members/Presidents
-        }
+        logAction($pdo, $user['id'], "User logged in");
+
+        if ($user['role_id'] == 1 || $user['role_id'] == 2) { header("Location: ../admin/index.php"); } 
+        else { header("Location: ../index.php"); }
         exit();
     } else {
-        // Redirect back with an error if login fails
-        header("Location: ../login.php?error=wrong");
-        exit();
+        $_SESSION['login_attempts']++;
+        header("Location: ../login.php?error=wrong"); exit();
     }
 }
 
@@ -61,7 +65,7 @@ if (isset($_GET['logout'])) {
 }
 
 // ==========================================
-// 3. HANDLE REGISTRATION
+// 3. HANDLE REGISTRATION (With Hashing)
 // ==========================================
 if (isset($_POST['registerBtn'])) {
     $full_name = trim($_POST['full_name']);
@@ -70,152 +74,150 @@ if (isset($_POST['registerBtn'])) {
     $pwd_id = trim($_POST['pwd_id_number']);
     $assoc_id = $_POST['association_id'];
 
-    // Check if username already exists
     $check_sql = "SELECT id FROM Users WHERE username = ?";
     $check_stmt = $pdo->prepare($check_sql);
     $check_stmt->execute([$username]);
+    if ($check_stmt->rowCount() > 0) { header("Location: ../register.php?error=username_taken"); exit(); }
+
+    $hashed_password = password_hash($password, PASSWORD_DEFAULT);
     
-    if ($check_stmt->rowCount() > 0) {
-        header("Location: ../register.php?error=username_taken");
-        exit();
-    }
-
-    $role_id = 4; // Default Member
-    $account_status = 'Pending';
-
-    // 1. Insert into Users table
-    $sql = "INSERT INTO Users (role_id, username, password, full_name, pwd_id_number, account_status) 
-            VALUES (?, ?, ?, ?, ?, ?)";
+    $sql = "INSERT INTO Users (role_id, username, password, full_name, pwd_id_number, account_status) VALUES (4, ?, ?, ?, ?, 'Pending')";
     $stmt = $pdo->prepare($sql);
-    $stmt->execute([$role_id, $username, $password, $full_name, $pwd_id, $account_status]);
-    
+    $stmt->execute([$username, $hashed_password, $full_name, $pwd_id]);
     $new_user_id = $pdo->lastInsertId();
 
-    // 2. Insert into Members table
-    $sql_member = "INSERT INTO Members (user_id, full_name, pwd_id_number, association_id) 
-                   VALUES (?, ?, ?, ?)";
+    $sql_member = "INSERT INTO Members (user_id, full_name, pwd_id_number, association_id) VALUES (?, ?, ?, ?)";
     $stmt_member = $pdo->prepare($sql_member);
     $stmt_member->execute([$new_user_id, $full_name, $pwd_id, $assoc_id]);
+
+    // Notify all officers of a new registration
+    $officers = $pdo->query("SELECT id FROM Users WHERE role_id IN (1, 2)")->fetchAll();
+    foreach ($officers as $officer) {
+        createNotification($pdo, $officer['id'], "New registration pending approval: " . $full_name);
+    }
 
     header("Location: ../login.php?registered=pending");
     exit();
 }
 
 // ==========================================
-// 4. HANDLE ACCOUNT APPROVAL (Admin)
+// 4. HANDLE ACCOUNT APPROVAL
 // ==========================================
 if (isset($_POST['approveBtn'])) {
     $user_id = $_POST['user_id'];
-    
     $sql = "UPDATE Users SET account_status = 'Active' WHERE id = ?";
     $stmt = $pdo->prepare($sql);
     $stmt->execute([$user_id]);
+    logAction($pdo, $_SESSION['user_id'], "Approved registration for User ID: " . $user_id);
+    
+    // Notify the approved user
+    createNotification($pdo, $user_id, "Your account has been approved! You can now log in.");
 
-    header("Location: ../admin/index.php");
-    exit();
+    header("Location: ../admin/index.php"); exit();
 }
 
 // ==========================================
-// 5. HANDLE CREATING ASSISTANT ACCOUNT
+// 5. HANDLE CREATING ASSISTANT
 // ==========================================
 if (isset($_POST['createAssistantBtn'])) {
     $full_name = trim($_POST['full_name']);
     $username = trim($_POST['username']);
     $password = trim($_POST['password']);
 
-    // Check if username exists
     $check_sql = "SELECT id FROM Users WHERE username = ?";
     $check_stmt = $pdo->prepare($check_sql);
     $check_stmt->execute([$username]);
-    
-    if ($check_stmt->rowCount() > 0) {
-        header("Location: ../admin/index.php?error=username_taken");
-        exit();
-    }
+    if ($check_stmt->rowCount() > 0) { header("Location: ../admin/index.php?error=username_taken"); exit(); }
 
-    // Role 2 = PDAO Assistant Officer
-    $role_id = 2; 
-    // Automatically Active since the Officer created it
-    $account_status = 'Active';
+    $hashed_password = password_hash($password, PASSWORD_DEFAULT);
 
-    $sql = "INSERT INTO Users (role_id, username, password, full_name, account_status) 
-            VALUES (?, ?, ?, ?, ?)";
+    $sql = "INSERT INTO Users (role_id, username, password, full_name, account_status) VALUES (2, ?, ?, ?, 'Active')";
     $stmt = $pdo->prepare($sql);
-    $stmt->execute([$role_id, $username, $password, $full_name, $account_status]);
-
-    header("Location: ../admin/index.php?success=assistant_created");
-    exit();
+    $stmt->execute([$username, $hashed_password, $full_name]);
+    logAction($pdo, $_SESSION['user_id'], "Created Assistant account: " . $username);
+    header("Location: ../admin/index.php?success=assistant_created"); exit();
 }
+
 // ==========================================
-// 6. HANDLE SUBMIT REQUEST (Member Side)
+// 6. HANDLE SUBMIT REQUEST
 // ==========================================
 if (isset($_POST['submitRequestBtn'])) {
-    $member_id = $_SESSION['user_id']; // The member who is currently logged in
+    $member_id = $_SESSION['user_id'];
     $category = trim($_POST['category']);
     $subject = trim($_POST['subject']);
     $description = trim($_POST['description']);
-    $status = 'Submitted';
-    
-    // Generate a unique reference number (e.g., REQ-2026-1234)
     $reference_number = "REQ-2026-" . rand(1000, 9999);
 
-    // 1. Insert the request into the database
-    $sql = "INSERT INTO Requests (reference_number, member_id, submitted_by_user_id, category, subject, description, status) 
-            VALUES (?, ?, ?, ?, ?, ?, ?)";
+    $sql = "INSERT INTO Requests (reference_number, member_id, submitted_by_user_id, category, subject, description, status) VALUES (?, ?, ?, ?, ?, ?, 'Submitted')";
     $stmt = $pdo->prepare($sql);
-    $stmt->execute([$reference_number, $member_id, $member_id, $category, $subject, $description, $status]);
-    
-    // 2. Get the newly created Request ID
+    $stmt->execute([$reference_number, $member_id, $member_id, $category, $subject, $description]);
     $new_request_id = $pdo->lastInsertId();
 
-    // 3. Log the action into Request_Status_History (For the timeline)
-    $history_sql = "INSERT INTO Request_Status_History (request_id, status, changed_by_user_id) 
-                    VALUES (?, ?, ?)";
+    $history_sql = "INSERT INTO Request_Status_History (request_id, status, changed_by_user_id) VALUES (?, 'Submitted', ?)";
     $history_stmt = $pdo->prepare($history_sql);
-    $history_stmt->execute([$new_request_id, $status, $member_id]);
+    $history_stmt->execute([$new_request_id, $member_id]);
 
-    // Redirect to a success page or the my-requests page
+    // Notify all officers of new request
+    $officers = $pdo->query("SELECT id FROM Users WHERE role_id IN (1, 2)")->fetchAll();
+    foreach ($officers as $officer) {
+        createNotification($pdo, $officer['id'], "New request submitted: " . $reference_number);
+    }
+
     header("Location: ../my-requests.php?success=request_submitted");
     exit();
 }
+
 // ==========================================
-// 7. HANDLE STATUS UPDATES (Officer Side)
+// 7. HANDLE STATUS UPDATES & DECLINE REASON
 // ==========================================
 if (isset($_POST['updateStatusBtn'])) {
     $request_id = $_POST['request_id'];
-    $new_status = $_POST['updateStatusBtn']; // Value from the button
+    $new_status = $_POST['updateStatusBtn']; 
     $officer_id = $_SESSION['user_id'];
 
-    // 1. Update the main Requests table
     $sql = "UPDATE Requests SET status = ? WHERE id = ?";
     $stmt = $pdo->prepare($sql);
     $stmt->execute([$new_status, $request_id]);
 
-    // 2. Log the action into Request_Status_History for the timeline
-    $history_sql = "INSERT INTO Request_Status_History (request_id, status, changed_by_user_id) 
-                    VALUES (?, ?, ?)";
+    if ($new_status == 'Declined' && !empty($_POST['decline_reason'])) {
+        $reason = trim($_POST['decline_reason']);
+        $reason_sql = "UPDATE Requests SET decline_reason = ? WHERE id = ?";
+        $reason_stmt = $pdo->prepare($reason_sql);
+        $reason_stmt->execute([$reason, $request_id]);
+    }
+
+    $history_sql = "INSERT INTO Request_Status_History (request_id, status, changed_by_user_id) VALUES (?, ?, ?)";
     $history_stmt = $pdo->prepare($history_sql);
     $history_stmt->execute([$request_id, $new_status, $officer_id]);
 
-    // Redirect back to the same request view
+    logAction($pdo, $officer_id, "Updated Request #$request_id to $new_status");
+
+    // Notify the member about status change
+    $req_sql = "SELECT member_id FROM Requests WHERE id = ?";
+    $req_stmt = $pdo->prepare($req_sql);
+    $req_stmt->execute([$request_id]);
+    $req_data = $req_stmt->fetch();
+    if ($req_data) {
+        createNotification($pdo, $req_data['member_id'], "Your request #$request_id status is now: $new_status");
+    }
+
     header("Location: ../admin/view-request.php?id=" . $request_id);
     exit();
 }
+
 // ==========================================
 // 8. HANDLE SAVING OFFICER REMARKS
 // ==========================================
 if (isset($_POST['saveRemarksBtn'])) {
     $request_id = $_POST['request_id'];
     $remarks = trim($_POST['officer_remarks']);
-
     $sql = "UPDATE Requests SET officer_remarks = ? WHERE id = ?";
     $stmt = $pdo->prepare($sql);
     $stmt->execute([$remarks, $request_id]);
-
-    // Redirect back to the request view
     header("Location: ../admin/view-request.php?id=" . $request_id);
     exit();
 }
+
 // ==========================================
 // 9. HANDLE CREATING ANNOUNCEMENT
 // ==========================================
@@ -225,10 +227,16 @@ if (isset($_POST['createAnnouncementBtn'])) {
     $content = trim($_POST['content']);
     $target_id = !empty($_POST['target_association_id']) ? $_POST['target_association_id'] : NULL;
 
-    $sql = "INSERT INTO Announcements (author_user_id, title, content, target_association_id) 
-            VALUES (?, ?, ?, ?)";
+    $sql = "INSERT INTO Announcements (author_user_id, title, content, target_association_id) VALUES (?, ?, ?, ?)";
     $stmt = $pdo->prepare($sql);
     $stmt->execute([$author_id, $title, $content, $target_id]);
+    logAction($pdo, $author_id, "Posted Announcement: " . $title);
+    
+    // Notify users (simplified: notify all members if all, or specific)
+    $users = $pdo->query("SELECT id FROM Users WHERE role_id = 4")->fetchAll();
+    foreach($users as $u) {
+        createNotification($pdo, $u['id'], "New Announcement: " . $title);
+    }
 
     header("Location: ../admin/announcements.php?success=posted");
     exit();
