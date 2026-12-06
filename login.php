@@ -36,6 +36,7 @@ if (isset($_SESSION['user_id'])) {
         if(isset($_GET['error'])) { 
             if ($_GET['error'] == 'suspended') { echo "<div class='error'>Your account is suspended.</div>"; }
             elseif ($_GET['error'] == 'pending') { echo "<div class='error'>Your account is pending approval.</div>"; }
+            elseif ($_GET['error'] == 'locked') { echo "<div class='error'>Too many failed attempts. Please wait and try again later.</div>"; }
             else { echo "<div class='error'>Incorrect username or password.</div>"; }
         } 
         if(isset($_GET['registered']) && $_GET['registered'] == 'pending') {
