@@ -8,10 +8,15 @@ if (!isset($_SESSION['user_id'])) { header("Location: login.php"); exit(); }
 $currentUser = getUserByID($pdo, $_SESSION['user_id']);
 if ($currentUser['role_id'] == 1 || $currentUser['role_id'] == 2) { header("Location: admin/index.php"); exit(); }
 
-// Fetch all requests submitted by this member
-$sql = "SELECT * FROM Requests WHERE member_id = ? ORDER BY created_at DESC";
+// Fetch requests that are for this user OR filed by this user for a member
+$sql = "SELECT r.*, mu.full_name AS member_name, su.full_name AS submitter_name
+        FROM Requests r
+        LEFT JOIN Users mu ON mu.id = r.member_id
+        LEFT JOIN Users su ON su.id = r.submitted_by_user_id
+        WHERE r.member_id = ? OR r.submitted_by_user_id = ?
+        ORDER BY r.created_at DESC";
 $stmt = $pdo->prepare($sql);
-$stmt->execute([$_SESSION['user_id']]);
+$stmt->execute([$_SESSION['user_id'], $_SESSION['user_id']]);
 $myRequests = $stmt->fetchAll();
 ?>
 <!DOCTYPE html>
@@ -25,7 +30,6 @@ $myRequests = $stmt->fetchAll();
         .navbar h2 { margin: 0; font-size: 20px; font-weight: normal; }
         .navbar a { color: white; text-decoration: none; background-color: #d9534f; padding: 8px 15px; border-radius: 3px; font-size: 14px; }
         
-        /* Bell Icon Style */
         .notif-link { position: relative; display: inline-block; margin-right: 15px; text-decoration: none; color: white; font-size: 24px; }
         .notif-badge { position: absolute; top: -5px; right: -10px; background: red; color: white; border-radius: 50%; padding: 2px 6px; font-size: 12px; font-weight: bold; }
 
@@ -47,6 +51,7 @@ $myRequests = $stmt->fetchAll();
         .timeline li::before { content: ''; position: absolute; left: -6px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background-color: #0056b3; }
         .timeline li span.date { font-size: 12px; color: #777; display: block; margin-top: 2px; }
         .back-link { display: inline-block; margin-bottom: 15px; color: #0056b3; text-decoration: none; font-size: 14px; }
+        .btn-cancel { background-color: #d9534f; color: white; padding: 8px 15px; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; font-size: 13px; }
     </style>
 </head>
 <body>
@@ -87,6 +92,11 @@ $myRequests = $stmt->fetchAll();
                 </div>
                 
                 <div class="details">
+                    <?php if ($row['member_id'] != $_SESSION['user_id']) { ?>
+                        <p><strong>Filed for:</strong> <?php echo htmlspecialchars($row['member_name'] ?? 'Unknown'); ?></p>
+                    <?php } elseif (!empty($row['submitted_by_user_id']) && $row['submitted_by_user_id'] != $_SESSION['user_id']) { ?>
+                        <p><strong>Filed by:</strong> <?php echo htmlspecialchars($row['submitter_name'] ?? 'Unknown'); ?></p>
+                    <?php } ?>
                     <p><strong>Category:</strong> <?php echo htmlspecialchars($row['category']); ?></p>
                     <p><strong>Description:</strong> <?php echo htmlspecialchars($row['description']); ?></p>
                     <p style="font-size: 13px; color: #888; margin-top: 10px;">Submitted on: <?php echo date('F j, Y, g:i a', strtotime($row['created_at'])); ?></p>
@@ -117,6 +127,16 @@ $myRequests = $stmt->fetchAll();
                         <?php } ?>
                     </ul>
                 </div>
+
+                <!-- CANCEL REQUEST BUTTON -->
+                <?php if ($row['status'] == 'Submitted' && $row['member_id'] == $_SESSION['user_id']) { ?>
+                    <div style="margin-top: 20px; text-align: right;">
+                        <form action="core/handleForms.php" method="POST" onsubmit="return confirm('Are you sure you want to cancel this request?');">
+                            <input type="hidden" name="request_id" value="<?php echo $row['id']; ?>">
+                            <button type="submit" name="cancelRequestBtn" class="btn-cancel">Cancel Request</button>
+                        </form>
+                    </div>
+                <?php } ?>
             </div>
         <?php } } else { ?>
             <p style="text-align: center; color: #666;">You have not submitted any requests yet.</p>
