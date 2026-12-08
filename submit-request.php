@@ -7,6 +7,13 @@ if (!isset($_SESSION['user_id'])) { header("Location: login.php"); exit(); }
 
 $currentUser = getUserByID($pdo, $_SESSION['user_id']);
 if ($currentUser['role_id'] == 1 || $currentUser['role_id'] == 2) { header("Location: admin/index.php"); exit(); }
+
+// Presidents can file for active members of their own barangay
+$myMembers = [];
+if ($currentUser['role_id'] == 3) {
+    $assoc_id = getAssociationId($pdo, $_SESSION['user_id']);
+    if ($assoc_id) { $myMembers = getActiveMembersByAssociation($pdo, $assoc_id); }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -19,7 +26,6 @@ if ($currentUser['role_id'] == 1 || $currentUser['role_id'] == 2) { header("Loca
         .navbar h2 { margin: 0; font-size: 24px; }
         .navbar a { color: white; text-decoration: none; background-color: #880e4f; padding: 10px 20px; border-radius: 5px; font-weight: bold; }
         
-        /* Bell Icon Style */
         .notif-link { position: relative; display: inline-block; margin-right: 15px; text-decoration: none; color: white; font-size: 24px; }
         .notif-badge { position: absolute; top: -5px; right: -10px; background: red; color: white; border-radius: 50%; padding: 2px 6px; font-size: 12px; font-weight: bold; }
 
@@ -31,6 +37,7 @@ if ($currentUser['role_id'] == 1 || $currentUser['role_id'] == 2) { header("Loca
         button { width: 100%; padding: 18px; background-color: #ad1457; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 20px; font-weight: bold; margin-top: 20px; }
         button:hover { background-color: #880e4f; }
         .back-link { display: block; text-align: center; margin-top: 20px; color: #1565c0; text-decoration: none; font-weight: bold; font-size: 16px; }
+        .warning-box { background-color: #f8d7da; color: #842029; padding: 15px; border: 1px solid #f5c2c7; margin-bottom: 20px; text-align: center; font-weight: bold; border-radius: 5px; }
     </style>
 </head>
 <body>
@@ -50,9 +57,26 @@ if ($currentUser['role_id'] == 1 || $currentUser['role_id'] == 2) { header("Loca
 
     <div class="container">
         <h2>Submit New Request</h2>
+        
+        <?php if(isset($_GET['error']) && $_GET['error'] == 'duplicate') { ?>
+            <div class="warning-box">
+                Warning: There is already a pending request for this category. Please wait for the officer to review it.
+            </div>
+        <?php } ?>
+
         <p style="text-align: center; color: #666; font-size: 16px;">Please fill out all fields clearly to help us process your request faster.</p>
         
         <form action="core/handleForms.php" method="POST">
+            <?php if ($currentUser['role_id'] == 3) { ?>
+                <label>Submit for</label>
+                <select name="submit_for_member_id">
+                    <option value="">Myself</option>
+                    <?php foreach ($myMembers as $m) { ?>
+                        <option value="<?php echo $m['id']; ?>"><?php echo htmlspecialchars($m['full_name']); ?></option>
+                    <?php } ?>
+                </select>
+            <?php } ?>
+
             <label>Request Category</label>
             <select name="category" required>
                 <option value="">-- Select Category --</option>
