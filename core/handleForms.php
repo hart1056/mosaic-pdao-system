@@ -4,21 +4,6 @@ require_once 'dbConfig.php';
 require_once 'models.php';
 
 // ==========================================
-// HELPER FUNCTIONS (Audit Log & Notifications)
-// ==========================================
-function logAction($pdo, $user_id, $action) {
-    $sql = "INSERT INTO Audit_Logs (user_id, action) VALUES (?, ?)";
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute([$user_id, $action]);
-}
-
-function createNotification($pdo, $user_id, $message) {
-    $sql = "INSERT INTO Notifications (user_id, message) VALUES (?, ?)";
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute([$user_id, $message]);
-}
-
-// ==========================================
 // 1. HANDLE LOGIN (With Hashing & Rate-Limiting)
 // ==========================================
 if (isset($_POST['loginBtn'])) {
@@ -105,15 +90,26 @@ if (isset($_POST['registerBtn'])) {
 // ==========================================
 if (isset($_POST['approveBtn'])) {
     $user_id = $_POST['user_id'];
+
+    // Officers: any pending member. President: own barangay only.
+    if (!canManageRegistration($pdo, $user_id)) {
+        http_response_code(403);
+        exit('Not allowed.');
+    }
+    
     $sql = "UPDATE Users SET account_status = 'Active' WHERE id = ?";
     $stmt = $pdo->prepare($sql);
     $stmt->execute([$user_id]);
-    logAction($pdo, $_SESSION['user_id'], "Approved registration for User ID: " . $user_id);
     
-    // Notify the approved user
+    logAction($pdo, $_SESSION['user_id'], "Approved registration for User ID: " . $user_id);
     createNotification($pdo, $user_id, "Your account has been approved! You can now log in.");
 
-    header("Location: ../admin/index.php"); exit();
+    if ($_SESSION['role_id'] == 1 || $_SESSION['role_id'] == 2) {
+        header("Location: ../admin/index.php");
+    } else {
+        header("Location: ../index.php");
+    }
+    exit();
 }
 
 // ==========================================
@@ -139,23 +135,45 @@ if (isset($_POST['createAssistantBtn'])) {
 }
 
 // ==========================================
-// 6. HANDLE SUBMIT REQUEST
+// 6. HANDLE SUBMIT REQUEST (With Duplicate Check)
 // ==========================================
 if (isset($_POST['submitRequestBtn'])) {
+    if (!isset($_SESSION['user_id'])) { header("Location: ../login.php"); exit(); }
     $member_id = $_SESSION['user_id'];
+
+    // President may file for an active member of their own barangay
+    if ($_SESSION['role_id'] == 3 && !empty($_POST['submit_for_member_id'])) {
+        $assoc = getAssociationId($pdo, $_SESSION['user_id']);
+        $allowed = $assoc ? array_column(getActiveMembersByAssociation($pdo, $assoc), 'id') : [];
+        if (!in_array($_POST['submit_for_member_id'], $allowed)) {
+            http_response_code(403);
+            exit('Not allowed.');
+        }
+        $member_id = $_POST['submit_for_member_id'];
+    }
+
     $category = trim($_POST['category']);
     $subject = trim($_POST['subject']);
     $description = trim($_POST['description']);
     $reference_number = "REQ-2026-" . rand(1000, 9999);
 
+    // Check for duplicate pending request under the same category
+    $check_dup = "SELECT id FROM Requests WHERE member_id = ? AND category = ? AND status IN ('Submitted', 'For Assessment')";
+    $dup_stmt = $pdo->prepare($check_dup);
+    $dup_stmt->execute([$member_id, $category]);
+    if ($dup_stmt->rowCount() > 0) {
+        header("Location: ../submit-request.php?error=duplicate");
+        exit();
+    }
+
     $sql = "INSERT INTO Requests (reference_number, member_id, submitted_by_user_id, category, subject, description, status) VALUES (?, ?, ?, ?, ?, ?, 'Submitted')";
     $stmt = $pdo->prepare($sql);
-    $stmt->execute([$reference_number, $member_id, $member_id, $category, $subject, $description]);
+    $stmt->execute([$reference_number, $member_id, $_SESSION['user_id'], $category, $subject, $description]);
     $new_request_id = $pdo->lastInsertId();
 
     $history_sql = "INSERT INTO Request_Status_History (request_id, status, changed_by_user_id) VALUES (?, 'Submitted', ?)";
     $history_stmt = $pdo->prepare($history_sql);
-    $history_stmt->execute([$new_request_id, $member_id]);
+    $history_stmt->execute([$new_request_id, $_SESSION['user_id']]);
 
     // Notify all officers of new request
     $officers = $pdo->query("SELECT id FROM Users WHERE role_id IN (1, 2)")->fetchAll();
@@ -192,7 +210,6 @@ if (isset($_POST['updateStatusBtn'])) {
 
     logAction($pdo, $officer_id, "Updated Request #$request_id to $new_status");
 
-    // Notify the member about status change
     $req_sql = "SELECT member_id FROM Requests WHERE id = ?";
     $req_stmt = $pdo->prepare($req_sql);
     $req_stmt->execute([$request_id]);
@@ -218,27 +235,490 @@ if (isset($_POST['saveRemarksBtn'])) {
     exit();
 }
 
+
 // ==========================================
-// 9. HANDLE CREATING ANNOUNCEMENT
+// 9. HANDLE CREATING ANNOUNCEMENT WITH MULTIPLE PHOTOS
 // ==========================================
 if (isset($_POST['createAnnouncementBtn'])) {
-    $author_id = $_SESSION['user_id'];
-    $title = trim($_POST['title']);
-    $content = trim($_POST['content']);
-    $target_id = !empty($_POST['target_association_id']) ? $_POST['target_association_id'] : NULL;
 
-    $sql = "INSERT INTO Announcements (author_user_id, title, content, target_association_id) VALUES (?, ?, ?, ?)";
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute([$author_id, $title, $content, $target_id]);
-    logAction($pdo, $author_id, "Posted Announcement: " . $title);
-    
-    // Notify users (simplified: notify all members if all, or specific)
-    $users = $pdo->query("SELECT id FROM Users WHERE role_id = 4")->fetchAll();
-    foreach($users as $u) {
-        createNotification($pdo, $u['id'], "New Announcement: " . $title);
+    // Check login
+    if (!isset($_SESSION['user_id'])) {
+        header("Location: ../login.php");
+        exit();
     }
 
+    // Verify authorized role from database
+    $role_stmt = $pdo->prepare(
+        "SELECT role_id FROM Users WHERE id = ?"
+    );
+    $role_stmt->execute([$_SESSION['user_id']]);
+    $role_id = $role_stmt->fetchColumn();
+
+    // Only PDAO Officer and PDAO Assistant
+    if (!in_array((int)$role_id, [1, 2], true)) {
+        http_response_code(403);
+        exit('Not allowed.');
+    }
+
+    $author_id = $_SESSION['user_id'];
+    $title = trim($_POST['title'] ?? '');
+    $content = trim($_POST['content'] ?? '');
+
+    $target_id = !empty($_POST['target_association_id'])
+        ? $_POST['target_association_id']
+        : null;
+
+    if ($title === '' || $content === '') {
+        header("Location: ../admin/announcements.php?error=empty_fields");
+        exit();
+    }
+
+    // Upload folder
+    $upload_dir = dirname(__DIR__) . '/uploads/announcements/';
+
+    if (!is_dir($upload_dir)) {
+        if (!mkdir($upload_dir, 0755, true)) {
+            header("Location: ../admin/announcements.php?error=upload_folder");
+            exit();
+        }
+    }
+
+    if (!is_writable($upload_dir)) {
+        header("Location: ../admin/announcements.php?error=upload_folder");
+        exit();
+    }
+
+    // Allowed image types
+    $allowed_types = [
+        'image/jpeg' => 'jpg',
+        'image/png'  => 'png',
+        'image/webp' => 'webp'
+    ];
+
+    $max_file_size = 5 * 1024 * 1024;
+    $max_files = 20;
+
+    $valid_photos = [];
+    $saved_files = [];
+
+    // Process selected photos
+    if (isset($_FILES['announcement_photos'])) {
+
+        $files = $_FILES['announcement_photos'];
+
+        if (
+            !isset($files['name'], $files['tmp_name'],
+                   $files['error'], $files['size']) ||
+            !is_array($files['name'])
+        ) {
+            header("Location: ../admin/announcements.php?error=invalid_upload");
+            exit();
+        }
+
+        $total_files = count($files['name']);
+
+        if ($total_files > $max_files) {
+            header("Location: ../admin/announcements.php?error=too_many_photos");
+            exit();
+        }
+
+        for ($i = 0; $i < $total_files; $i++) {
+
+            // Skip empty file selection
+            if ($files['error'][$i] === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+
+            if ($files['error'][$i] !== UPLOAD_ERR_OK) {
+                header("Location: ../admin/announcements.php?error=upload_failed");
+                exit();
+            }
+
+            $tmp_name = $files['tmp_name'][$i];
+
+            if (!is_uploaded_file($tmp_name)) {
+                header("Location: ../admin/announcements.php?error=invalid_upload");
+                exit();
+            }
+
+            if ($files['size'][$i] > $max_file_size) {
+                header("Location: ../admin/announcements.php?error=file_too_large");
+                exit();
+            }
+
+            // Check actual file type
+            $finfo = finfo_open(FILEINFO_MIME_TYPE);
+
+            if ($finfo === false) {
+                header("Location: ../admin/announcements.php?error=upload_failed");
+                exit();
+            }
+
+            $mime_type = finfo_file($finfo, $tmp_name);
+            finfo_close($finfo);
+
+            if (!isset($allowed_types[$mime_type])) {
+                header("Location: ../admin/announcements.php?error=invalid_image");
+                exit();
+            }
+
+            // Verify image
+            $image_info = getimagesize($tmp_name);
+
+            if (
+                $image_info === false ||
+                $image_info['mime'] !== $mime_type
+            ) {
+                header("Location: ../admin/announcements.php?error=invalid_image");
+                exit();
+            }
+
+            // Generate unique filename
+            $new_filename = bin2hex(random_bytes(16))
+                          . '.' . $allowed_types[$mime_type];
+
+            $valid_photos[] = [
+                'tmp_name' => $tmp_name,
+                'file_name' => $new_filename
+            ];
+        }
+    }
+
+    try {
+
+        // Start transaction
+        $pdo->beginTransaction();
+
+        // Insert announcement
+        $sql = "INSERT INTO Announcements
+                (author_user_id, title, content, target_association_id)
+                VALUES (?, ?, ?, ?)";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([
+            $author_id,
+            $title,
+            $content,
+            $target_id
+        ]);
+
+        // Get newly created announcement ID
+        $announcement_id = $pdo->lastInsertId();
+
+        // Prepare photo database insertion
+        $photo_sql = "INSERT INTO announcement_photos
+                      (announcement_id, file_name)
+                      VALUES (?, ?)";
+
+        $photo_stmt = $pdo->prepare($photo_sql);
+
+        // Save each selected photo
+        foreach ($valid_photos as $photo) {
+
+            $destination = $upload_dir . $photo['file_name'];
+
+            // Move photo to upload folder
+            if (!move_uploaded_file(
+                $photo['tmp_name'],
+                $destination
+            )) {
+                throw new Exception("Failed to move uploaded photo.");
+            }
+
+            $saved_files[] = $destination;
+
+            // Save photo filename in database
+            $photo_stmt->execute([
+                $announcement_id,
+                $photo['file_name']
+            ]);
+        }
+
+        // Commit announcement and photo records
+        $pdo->commit();
+
+    } catch (Throwable $e) {
+
+        // Rollback database changes
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        // Delete uploaded files if saving failed
+        foreach ($saved_files as $file) {
+            if (file_exists($file)) {
+                unlink($file);
+            }
+        }
+
+        error_log("Announcement upload error: " . $e->getMessage());
+
+        header("Location: ../admin/announcements.php?error=upload_failed");
+        exit();
+    }
+
+    // Audit log (after successful database commit)
+    try {
+        logAction(
+            $pdo,
+            $author_id,
+            "Posted Announcement: " . $title
+        );
+    } catch (Throwable $e) {
+        error_log("Announcement audit log error: " . $e->getMessage());
+    }
+
+    // Notifications (after successful database commit)
+    try {
+
+        $users = $pdo->query(
+            "SELECT id FROM Users WHERE role_id = 4"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($users as $u) {
+
+            createNotification(
+                $pdo,
+                $u['id'],
+                "New Announcement: " . $title
+            );
+        }
+
+    } catch (Throwable $e) {
+        error_log("Announcement notification error: " . $e->getMessage());
+    }
+
+    // Redirect after successful posting
     header("Location: ../admin/announcements.php?success=posted");
+    exit();
+}
+
+// ==========================================
+// 10. HANDLE ACCOUNT REJECTION
+// ==========================================
+if (isset($_POST['rejectBtn'])) {
+    $user_id = $_POST['user_id'];
+
+    // Officers: any pending member. President: own barangay only.
+    if (!canManageRegistration($pdo, $user_id)) {
+        http_response_code(403);
+        exit('Not allowed.');
+    }
+    
+    $sql = "SELECT full_name, username FROM Users WHERE id = ?";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$user_id]);
+    $user = $stmt->fetch();
+
+    if ($user) {
+        $del_member = "DELETE FROM Members WHERE user_id = ?";
+        $stmt_m = $pdo->prepare($del_member);
+        $stmt_m->execute([$user_id]);
+
+        $del_user = "DELETE FROM Users WHERE id = ?";
+        $stmt_u = $pdo->prepare($del_user);
+        $stmt_u->execute([$user_id]);
+
+        logAction($pdo, $_SESSION['user_id'], "Rejected and deleted registration for: " . $user['username']);
+    }
+
+    if ($_SESSION['role_id'] == 1 || $_SESSION['role_id'] == 2) {
+        header("Location: ../admin/index.php");
+    } else {
+        header("Location: ../index.php");
+    }
+    exit();
+}
+
+// ==========================================
+// 11. HANDLE CANCEL REQUEST
+// ==========================================
+if (isset($_POST['cancelRequestBtn'])) {
+    $request_id = $_POST['request_id'];
+    $member_id = $_SESSION['user_id'];
+
+    $check_sql = "SELECT id FROM Requests WHERE id = ? AND member_id = ? AND status = 'Submitted'";
+    $check_stmt = $pdo->prepare($check_sql);
+    $check_stmt->execute([$request_id, $member_id]);
+
+    if ($check_stmt->rowCount() > 0) {
+        $sql = "UPDATE Requests SET status = 'Cancelled' WHERE id = ?";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([$request_id]);
+
+        $history_sql = "INSERT INTO Request_Status_History (request_id, status, changed_by_user_id) VALUES (?, 'Cancelled', ?)";
+        $history_stmt = $pdo->prepare($history_sql);
+        $history_stmt->execute([$request_id, $member_id]);
+
+        logAction($pdo, $member_id, "Cancelled Request #$request_id");
+    }
+
+    header("Location: ../my-requests.php");
+    exit();
+}
+
+// ==========================================
+// 12. HANDLE MARK AS URGENT
+// ==========================================
+if (isset($_POST['markUrgentBtn'])) {
+    $request_id = $_POST['request_id'];
+    $officer_id = $_SESSION['user_id'];
+
+    $sql = "UPDATE Requests SET urgency = 'Urgent' WHERE id = ?";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$request_id]);
+
+    logAction($pdo, $officer_id, "Marked Request #$request_id as Urgent");
+
+    $req_sql = "SELECT member_id FROM Requests WHERE id = ?";
+    $req_stmt = $pdo->prepare($req_sql);
+    $req_stmt->execute([$request_id]);
+    $req_data = $req_stmt->fetch();
+    if ($req_data) {
+        createNotification($pdo, $req_data['member_id'], "Your request #$request_id has been marked as URGENT.");
+    }
+
+    header("Location: ../admin/view-request.php?id=" . $request_id);
+    exit();
+}
+
+
+// ==========================================
+// 13. HANDLE DELETE ANNOUNCEMENT WITH PHOTOS
+// ==========================================
+if (isset($_POST['deleteAnnouncementBtn'])) {
+
+    if (!isset($_SESSION['user_id'])) {
+        header("Location: ../login.php");
+        exit();
+    }
+
+    // Verify authorized role
+    $role_stmt = $pdo->prepare(
+        "SELECT role_id FROM Users WHERE id = ?"
+    );
+    $role_stmt->execute([$_SESSION['user_id']]);
+    $role_id = $role_stmt->fetchColumn();
+
+    if (!in_array((int)$role_id, [1, 2], true)) {
+        http_response_code(403);
+        exit('Not allowed.');
+    }
+
+    $announcement_id = (int)($_POST['announcement_id'] ?? 0);
+    $officer_id = $_SESSION['user_id'];
+
+    if ($announcement_id <= 0) {
+        header("Location: ../admin/announcements.php");
+        exit();
+    }
+
+    // Get announcement title
+    $get_title = "SELECT title FROM Announcements WHERE id = ?";
+    $title_stmt = $pdo->prepare($get_title);
+    $title_stmt->execute([$announcement_id]);
+    $ann_data = $title_stmt->fetch();
+
+    if (!$ann_data) {
+        header("Location: ../admin/announcements.php");
+        exit();
+    }
+
+    $title = $ann_data['title'];
+
+    // Get associated photo filenames
+    $photo_sql = "SELECT file_name
+                  FROM announcement_photos
+                  WHERE announcement_id = ?";
+
+    $photo_stmt = $pdo->prepare($photo_sql);
+    $photo_stmt->execute([$announcement_id]);
+    $photos = $photo_stmt->fetchAll(PDO::FETCH_COLUMN);
+
+    try {
+
+        // Delete announcement
+        // ON DELETE CASCADE removes photo records automatically
+        $sql = "DELETE FROM Announcements WHERE id = ?";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([$announcement_id]);
+
+        // Delete actual image files
+        $upload_dir = dirname(__DIR__) . '/uploads/announcements/';
+
+        foreach ($photos as $photo) {
+
+            // Prevent directory traversal
+            $safe_filename = basename($photo);
+            $file_path = $upload_dir . $safe_filename;
+
+            if (is_file($file_path)) {
+                unlink($file_path);
+            }
+        }
+
+        // Keep existing audit log
+        logAction(
+            $pdo,
+            $officer_id,
+            "Deleted Announcement: " . $title
+        );
+
+        header("Location: ../admin/announcements.php?success=deleted");
+        exit();
+
+    } catch (Exception $e) {
+
+        error_log("Announcement deletion error: " . $e->getMessage());
+
+        header("Location: ../admin/announcements.php?error=delete_failed");
+        exit();
+    }
+}
+
+
+// ==========================================
+// 14. HANDLE DELETE CALENDAR EVENT
+// ==========================================
+if (isset($_POST['deleteEventBtn'])) {
+    $event_id = $_POST['event_id'];
+    $officer_id = $_SESSION['user_id'];
+
+    $get_title = "SELECT title FROM Calendar_Events WHERE id = ?";
+    $title_stmt = $pdo->prepare($get_title);
+    $title_stmt->execute([$event_id]);
+    $event_data = $title_stmt->fetch();
+    $title = $event_data ? $event_data['title'] : 'Unknown';
+
+    $sql = "DELETE FROM Calendar_Events WHERE id = ?";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$event_id]);
+
+    logAction($pdo, $officer_id, "Deleted Calendar Event: " . $title);
+
+    header("Location: ../admin/calendar.php?success=deleted");
+    exit();
+}
+// ==========================================
+// 15. HANDLE DELETE DISCUSSION POST
+// ==========================================
+if (isset($_POST['deletePostBtn'])) {
+    $post_id = $_POST['post_id'];
+    $officer_id = $_SESSION['user_id'];
+
+    $get_title = "SELECT title FROM Discussion_Posts WHERE id = ?";
+    $title_stmt = $pdo->prepare($get_title);
+    $title_stmt->execute([$post_id]);
+    $post_data = $title_stmt->fetch();
+    $title = $post_data ? $post_data['title'] : 'Unknown';
+
+    $sql = "DELETE FROM Discussion_Posts WHERE id = ?";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$post_id]);
+
+    logAction($pdo, $officer_id, "Deleted Discussion Post: " . $title);
+
+    header("Location: ../discussion.php");
     exit();
 }
 ?>
