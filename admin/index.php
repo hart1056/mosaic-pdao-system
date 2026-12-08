@@ -18,7 +18,6 @@ $pendingUsers = getPendingUsers($pdo);
     <style>
         body { font-family: Arial, sans-serif; background-color: #f4f4f4; margin: 0; color: #333; }
         
-        /* Flat Top Navbar */
         .navbar { background-color: #0056b3; color: white; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; border-bottom: 4px solid #ad1457; }
         .navbar h2 { margin: 0; font-size: 20px; font-weight: normal; text-transform: uppercase; letter-spacing: 1px; }
         .navbar a { color: white; text-decoration: none; background-color: #d9534f; padding: 8px 15px; border-radius: 2px; font-size: 14px; font-weight: bold; }
@@ -28,17 +27,14 @@ $pendingUsers = getPendingUsers($pdo);
 
         .container { padding: 30px; max-width: 1100px; margin: auto; }
         
-        /* Flat Buttons */
         .action-bar { margin-bottom: 30px; display: flex; gap: 10px; flex-wrap: wrap; }
         .btn-pink { background-color: #f8d7da; color: #842029; padding: 10px 20px; text-decoration: none; border: 1px solid #f5c2c7; border-radius: 2px; font-weight: bold; font-size: 14px; text-transform: uppercase; }
         .btn-blue { background-color: #0056b3; color: white; padding: 10px 20px; text-decoration: none; border-radius: 2px; font-weight: bold; font-size: 14px; text-transform: uppercase; }
         
-        /* Flat Tables */
         table { width: 100%; border-collapse: collapse; background-color: white; margin-bottom: 30px; border: 1px solid #ccc; }
         th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #eee; font-size: 14px; }
         th { background-color: #e9ecef; color: #333; text-transform: uppercase; font-size: 12px; letter-spacing: 0.5px; }
         
-        /* Flat Forms */
         .form-box { background: white; padding: 20px; border: 1px solid #ccc; margin-bottom: 30px; }
         .form-box h3 { margin-top: 0; font-size: 16px; text-transform: uppercase; color: #0056b3; border-bottom: 1px solid #eee; padding-bottom: 10px; margin-bottom: 15px;}
         .form-box input { padding: 10px; border: 1px solid #aaa; border-radius: 2px; font-size: 14px; margin-right: 10px; }
@@ -49,6 +45,9 @@ $pendingUsers = getPendingUsers($pdo);
         
         h3 { color: #333; font-size: 18px; margin-bottom: 15px; text-transform: uppercase; border-left: 4px solid #ad1457; padding-left: 10px; }
         .btn-approve { background-color: #155724; color: white; padding: 6px 12px; border: none; border-radius: 2px; cursor: pointer; font-size: 12px; font-weight: bold; }
+        
+        /* Container for side-by-side buttons */
+        .action-buttons { display: flex; gap: 5px; }
     </style>
 </head>
 <body>
@@ -73,6 +72,8 @@ $pendingUsers = getPendingUsers($pdo);
             <a href="calendar.php" class="btn-pink">Calendar</a>
             <a href="requests.php" class="btn-blue">Requests Inbox</a>
             <a href="../discussion.php" class="btn-blue">Discussion Board</a>
+            <a href="members.php" class="btn-blue">Member Registry</a>
+            <a href="reset-password.php" class="btn-pink">Reset Passwords</a>
         </div>
 
         <div class="form-box">
@@ -88,23 +89,24 @@ $pendingUsers = getPendingUsers($pdo);
 
         <h3>Pending Registrations</h3>
         <table>
-            <thead><tr><th>Full Name</th><th>Username</th><th>Role</th><th>Action</th></tr></thead>
+            <thead>
+                <tr>
+                    <th>Full Name</th>
+                    <th>Username</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
             <tbody>
                 <?php if (count($pendingUsers) > 0) {
                     foreach ($pendingUsers as $row) { ?>
                     <tr>
                         <td><?php echo htmlspecialchars($row['full_name']); ?></td>
                         <td><?php echo htmlspecialchars($row['username']); ?></td>
-                        <td><?php echo htmlspecialchars($row['role_name']); ?></td>
                         <td>
-                            <form action="../core/handleForms.php" method="POST" style="margin:0;">
-                                <input type="hidden" name="user_id" value="<?php echo $row['id']; ?>">
-                                <button type="submit" name="approveBtn" class="btn-approve">Approve</button>
-                            </form>
-                        </td>
-                    </tr>
+                            <a href="view-pending.php?id=<?php echo $row['id']; ?>" style="background-color: #0056b3; color: white; padding: 6px 12px; text-decoration: none; border-radius: 2px; font-size: 12px; font-weight: bold;">View Details</a>
+                        </td>                    </tr>
                 <?php } } else { ?>
-                    <tr><td colspan="4" style="text-align: center; color: #777;">No pending registrations.</td></tr>
+                    <tr><td colspan="3" style="text-align: center; color: #777;">No pending registrations.</td></tr>
                 <?php } ?>
             </tbody>
         </table>
