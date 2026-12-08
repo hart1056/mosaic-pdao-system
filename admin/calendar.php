@@ -86,12 +86,17 @@ $events = $stmt->fetchAll();
 
         <h3>Upcoming Events</h3>
         <?php foreach ($events as $event) { ?>
-            <div class="event-card">
-                <div class="event-date"><?php echo date('F j, Y', strtotime($event['event_date'])); ?></div>
-                <div class="event-title"><?php echo htmlspecialchars($event['title']); ?></div>
-                <div style="font-size: 14px; color: #555;"><?php echo htmlspecialchars($event['description']); ?></div>
-            </div>
-        <?php } ?>
+            <div class="event-card" style="display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                    <div class="event-date"><?php echo date('F j, Y', strtotime($event['event_date'])); ?></div>
+                    <div class="event-title"><?php echo htmlspecialchars($event['title']); ?></div>
+                    <div style="font-size: 14px; color: #555;"><?php echo htmlspecialchars($event['description']); ?></div>
+                </div>
+                <form action="../core/handleForms.php" method="POST" onsubmit="return confirm('Are you sure you want to delete this event?');" style="margin:0;">
+                    <input type="hidden" name="event_id" value="<?php echo $event['id']; ?>">
+                    <button type="submit" name="deleteEventBtn" style="background-color: #d9534f; color: white; padding: 8px 15px; border: none; border-radius: 2px; font-size: 12px; cursor: pointer; font-weight: bold;">Delete</button>
+                </form>
+            </div>        <?php } ?>
     </div>
 </body>
 </html>
