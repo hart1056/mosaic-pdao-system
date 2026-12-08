@@ -35,7 +35,6 @@ if (!$request) { header("Location: requests.php"); exit(); }
         h2 { color: #333; margin-top: 0; font-size: 24px; }
         .details p { font-size: 15px; color: #444; margin: 10px 0; line-height: 1.5; }
         
-        /* Changed to Light Pink Badge */
         .status-badge { background: #f8d7da; color: #842029; padding: 6px 12px; border: 1px solid #f5c2c7; border-radius: 2px; font-weight: bold; display: inline-block; margin-bottom: 20px; font-size: 14px; text-transform: uppercase;}
         
         .action-area { margin-top: 30px; padding-top: 20px; border-top: 1px solid #eee; }
@@ -45,6 +44,7 @@ if (!$request) { header("Location: requests.php"); exit(); }
         .btn-approve { background-color: #155724; }
         .btn-decline { background-color: #721c24; }
         .btn-release { background-color: #0056b3; }
+        .btn-urgent { background-color: #f0ad4e; }
         
         .remarks-box { margin-top: 30px; padding-top: 20px; border-top: 1px dashed #ccc; }
         .remarks-box textarea { width: 100%; padding: 12px; border: 1px solid #aaa; border-radius: 2px; font-size: 15px; font-family: inherit; box-sizing: border-box; }
@@ -117,6 +117,21 @@ if (!$request) { header("Location: requests.php"); exit(); }
                 <?php } else { ?>
                     <p style="color: #666; font-weight: bold;">No further actions available.</p>
                 <?php } ?>
+
+                <!-- MARK AS URGENT SECTION -->
+                <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #eee;">
+                    <h3 style="color: #333; font-size: 16px; text-transform: uppercase; border-left: 3px solid #ad1457; padding-left: 10px;">Urgency Level</h3>
+                    <p style="font-size: 15px; color: #555;">Current Urgency: <strong><?php echo htmlspecialchars($request['urgency'] ?? 'Not Urgent'); ?></strong></p>
+                    
+                    <?php if (($request['urgency'] ?? 'Not Urgent') == 'Not Urgent') { ?>
+                        <form action="../core/handleForms.php" method="POST" style="margin:0;">
+                            <input type="hidden" name="request_id" value="<?php echo $request['id']; ?>">
+                            <button type="submit" name="markUrgentBtn" class="btn btn-urgent">Mark as Urgent</button>
+                        </form>
+                    <?php } else { ?>
+                        <span style="color: #d9534f; font-weight: bold; font-size: 16px;">This request is marked as URGENT</span>
+                    <?php } ?>
+                </div>
 
                 <div class="remarks-box">
                     <h3 style="color: #333; font-size: 16px;">Instructions for Member</h3>
