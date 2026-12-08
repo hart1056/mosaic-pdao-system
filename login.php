@@ -1,57 +1,84 @@
 <?php
 session_start();
-if (isset($_SESSION['user_id'])) {
-    if ($_SESSION['role_id'] == 1 || $_SESSION['role_id'] == 2) {
-        header("Location: admin/index.php");
-    } else {
-        header("Location: index.php");
-    }
-    exit();
-}
+
+$messages = [
+    'wrong'     => 'Wrong username or password.',
+    'pending'   => 'Your account is still pending approval.',
+    'suspended' => 'Your account is suspended.',
+    'locked'    => 'Too many failed attempts. Login is locked.',
+];
+$error = $_GET['error'] ?? '';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Login - MOSAIC PDAO</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Segoe UI', Arial, sans-serif; background: linear-gradient(135deg, #e3f2fd 0%, #fce4ec 100%); display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-        .login-box { background: #ffffff; padding: 50px 40px; border-radius: 15px; box-shadow: 0 8px 20px rgba(0,0,0,0.1); width: 100%; max-width: 400px; border-top: 6px solid #1565c0; }
-        h2 { text-align: center; color: #1565c0; font-size: 28px; margin-bottom: 30px; margin-top: 0; }
-        label { font-size: 18px; color: #333; font-weight: bold; display: block; margin-bottom: 8px; }
-        input { width: 100%; padding: 15px; margin-bottom: 20px; border: 2px solid #b0bec5; border-radius: 8px; box-sizing: border-box; font-size: 18px; }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+               background: #1d4f86 url('assets/Background.png') left top / 100% 100% no-repeat fixed;
+               display: flex; }
+        .brand { flex: 1; }
+        .logo { display: block; width: 170px; margin: 0 auto 12px; }
+        .panel { width: 40%; margin: 20px; background: #fff; border-radius: 24px; padding: 40px;
+                 display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        .content { width: 100%; max-width: 500px; flex: 1; display: flex; flex-direction: column; }
+        .header { padding-top: 20px; }            /* distance of logo from the top */
+        .form-area { margin-top: 45px; }          /* space between title and form */
+        h2 { text-align: center; color: #1565c0; font-size: 36px; margin: 0; }
+        label { display: block; font-size: 18px; font-weight: 600; color: #333; margin-bottom: 8px; }
+        input { width: 100%; padding: 18px; margin-bottom: 22px; border: 2px solid #b0bec5; border-radius: 10px; font-size: 18px; font-family: inherit; }
         input:focus { border-color: #1565c0; outline: none; }
-        button { width: 100%; padding: 18px; background-color: #1565c0; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 20px; font-weight: bold; }
-        button:hover { background-color: #0d47a1; }
-        .error { color: #c62828; background-color: #ffebee; padding: 15px; border-radius: 8px; text-align: center; font-size: 16px; margin-bottom: 20px; font-weight: bold; }
-        .success { color: #2e7d32; background-color: #e8f5e9; padding: 15px; border-radius: 8px; text-align: center; font-size: 16px; margin-bottom: 20px; font-weight: bold; }
-        .link { text-align: center; margin-top: 25px; display: block; font-size: 16px; color: #ad1457; text-decoration: none; font-weight: bold; }
+        button { width: 100%; padding: 19px; font-family: inherit; background: #1565c0; color: #fff; border: none; border-radius: 10px; font-size: 20px; font-weight: 700; cursor: pointer; }
+        button:hover { background: #0d47a1; }
+        .msg { padding: 12px; border-radius: 8px; text-align: center; font-weight: bold; margin-bottom: 20px; }
+        .error { background: #ffebee; color: #c62828; }
+        .success { background: #e8f5e9; color: #2e7d32; }
+        .link { font-size: 17px; display: block; text-align: center; margin-top: 24px; color: #ad1457; font-weight: bold; text-decoration: none; }
+
+        @media (max-width: 800px) {
+            body { flex-direction: column; }
+            .brand { flex: none; height: 140px; }
+            .panel { width: auto; padding: 30px 20px; }
+        }
     </style>
 </head>
 <body>
-    <div class="login-box">
-        <h2>MOSAIC Login</h2>
-        
-        <?php 
-        if(isset($_GET['error'])) { 
-            if ($_GET['error'] == 'suspended') { echo "<div class='error'>Your account is suspended.</div>"; }
-            elseif ($_GET['error'] == 'pending') { echo "<div class='error'>Your account is pending approval.</div>"; }
-            elseif ($_GET['error'] == 'locked') { echo "<div class='error'>Too many failed attempts. Please wait and try again later.</div>"; }
-            else { echo "<div class='error'>Incorrect username or password.</div>"; }
-        } 
-        if(isset($_GET['registered']) && $_GET['registered'] == 'pending') {
-            echo "<div class='success'>Registration successful! Your account is pending approval.</div>";
-        }
-        ?>
-        
-        <form action="core/handleForms.php" method="POST">
-            <label>Username</label>
-            <input type="text" name="username" required>
-            <label>Password</label>
-            <input type="password" name="password" required>
-            <button type="submit" name="loginBtn">Sign In</button>
-        </form>
-        <a href="register.php" class="link">Need an account? Register here.</a>
+    <div class="brand"></div> <!-- logo and title are part of the background -->
+
+    <div class="panel">
+        <div class="content">
+            <div class="header">
+            <img src="assets/logo.png" alt="MOSAIC logo" class="logo">
+            <h2>MOSAIC Login</h2>
+            </div>
+
+            <div class="form-area">
+
+            <?php if (isset($messages[$error])) { ?>
+                <div class="msg error"><?php echo $messages[$error]; ?></div>
+            <?php } ?>
+
+            <?php if (($_GET['registered'] ?? '') === 'pending') { ?>
+                <div class="msg success">Registration sent. Please wait for approval.</div>
+            <?php } ?>
+
+            <form action="core/handleForms.php" method="POST">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" required>
+
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" required>
+
+                <button type="submit" name="loginBtn">Sign In</button>
+            </form>
+
+            <a href="register.php" class="link">Need an account? Register here.</a>
+            </div>
+        </div>
     </div>
 </body>
 </html>
