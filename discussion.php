@@ -113,6 +113,12 @@ $posts = $stmt->fetchAll();
                     <h3 class="post-title"><?php echo htmlspecialchars($post['title']); ?></h3>
                     <div class="post-meta">Posted by: <?php echo htmlspecialchars($post['full_name']); ?> (<?php echo htmlspecialchars($post['role_name']); ?>) | <?php echo date('M j, Y, g:i a', strtotime($post['created_at'])); ?></div>
                 </div>
+                        <?php if ($currentUser['role_id'] == 1 || $currentUser['role_id'] == 2) { ?>
+                <form action="core/handleForms.php" method="POST" onsubmit="return confirm('Delete this post?');" style="float: right; margin-top: 10px;">
+                    <input type="hidden" name="post_id" value="<?php echo $post['id']; ?>">
+                    <button type="submit" name="deletePostBtn" style="background-color: #d9534f; color: white; padding: 5px 10px; border: none; border-radius: 2px; font-size: 12px; cursor: pointer;">Delete</button>
+                </form>
+                <?php } ?>
                 <div><?php echo nl2br(htmlspecialchars($post['content'])); ?></div>
 
                 <div class="reply-section">
