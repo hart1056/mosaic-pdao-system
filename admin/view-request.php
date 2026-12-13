@@ -75,8 +75,11 @@ if (!$request) { header("Location: requests.php"); exit(); }
             <span class="status-badge">Status: <?php echo htmlspecialchars($request['status']); ?></span>
             
             <div class="details">
-                <p><strong>Member Name:</strong> <?php echo htmlspecialchars($request['member_name']); ?></p>
-                <p><strong>Category:</strong> <?php echo htmlspecialchars($request['category']); ?></p>
+                <p><strong>Member Name:</strong> <?php echo htmlspecialchars($request['member_name']); ?></p>                <p><strong>Category:</strong> <?php echo htmlspecialchars($request['category']); ?> 
+                    <?php if ($request['category'] == 'Others') { ?>
+                        <span style="color: #d9534f; font-weight: bold;">(Custom Request)</span>
+                    <?php } ?>
+                </p>
                 <p><strong>Subject:</strong> <?php echo htmlspecialchars($request['subject']); ?></p>
                 <p><strong>Description:</strong> <?php echo htmlspecialchars($request['description']); ?></p>
                 <p style="font-size: 13px; color: #888;">Submitted on: <?php echo date('F j, Y, g:i a', strtotime($request['created_at'])); ?></p>
