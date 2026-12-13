@@ -5,138 +5,124 @@ require_once '../core/models.php';
 
 if (!isset($_SESSION['user_id'])) { header("Location: ../login.php"); exit(); }
 $currentUser = getUserByID($pdo, $_SESSION['user_id']);
-if ($currentUser['role_id'] == 3 || $currentUser['role_id'] == 4) { header("Location: ../index.php"); exit(); }
+if ($currentUser['role_id'] != 1 && $currentUser['role_id'] != 2) { header("Location: ../index.php"); exit(); }
 
-// Handle Filters
-$where_clauses = [];
-$params = [];
-
-if (!empty($_GET['filter_status'])) {
-    $where_clauses[] = "r.status = ?";
-    $params[] = $_GET['filter_status'];
-}
-if (!empty($_GET['filter_urgency'])) {
-    $where_clauses[] = "r.urgency = ?";
-    $params[] = $_GET['filter_urgency'];
-}
-if (!empty($_GET['filter_category'])) {
-    $where_clauses[] = "r.category = ?";
-    $params[] = $_GET['filter_category'];
-}
-
-$where_sql = "";
-if (count($where_clauses) > 0) {
-    $where_sql = "WHERE " . implode(" AND ", $where_clauses);
-}
-
-$sql = "SELECT r.*, u.full_name as member_name FROM Requests r JOIN Users u ON r.member_id = u.id $where_sql ORDER BY r.created_at DESC";
+// Fetch all requests (Gamit ang tamang column names)
+$sql = "SELECT r.*, m.full_name FROM Requests r JOIN Members m ON r.member_id = m.user_id ORDER BY r.id DESC";
 $stmt = $pdo->prepare($sql);
-$stmt->execute($params);
-$allRequests = $stmt->fetchAll();
+$stmt->execute();
+$requests = $stmt->fetchAll();
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <title>Officer Inbox - MOSAIC</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
-        body { font-family: Arial, sans-serif; background-color: #f4f4f4; margin: 0; }
-        .navbar { background-color: #0056b3; color: white; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; border-bottom: 4px solid #ad1457; }
-        .navbar h2 { margin: 0; font-size: 20px; text-transform: uppercase; }
-        .navbar a { color: white; text-decoration: none; background-color: #d9534f; padding: 8px 15px; border-radius: 2px; font-size: 14px; font-weight: bold; }
+        @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;700&display=swap');
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; background-color: #f4f6f9; margin: 0; color: #333;}
         
-        .notif-link { position: relative; display: inline-block; margin-right: 15px; text-decoration: none; color: white; font-size: 20px; }
-        .notif-badge { position: absolute; top: -5px; right: -10px; background: red; color: white; border-radius: 50%; padding: 2px 6px; font-size: 12px; font-weight: bold; }
+        /* TOP BLUE BAR */
+        .top-bar { background-color: #003366; color: white; padding: 15px 40px; display: flex; justify-content: space-between; align-items: center; }
+        .top-bar h1 { font-family: 'Oswald', sans-serif; font-size: 24px; margin: 0; text-transform: uppercase; letter-spacing: 1px;}
+        .top-actions { display: flex; gap: 15px; align-items: center; }
+        .top-actions .icon { font-size: 20px; color: white; text-decoration: none; }
+        .btn-logout { background-color: #c62828; color: white; padding: 8px 15px; text-decoration: none; border-radius: 4px; font-weight: bold; font-size: 13px;}
 
-        .container { max-width: 1100px; margin: 30px auto; padding: 15px; }
-        .back-link { display: inline-block; margin-bottom: 15px; color: #0056b3; text-decoration: none; font-size: 14px; font-weight: bold; text-transform: uppercase; }
+        .container { max-width: 1100px; margin: 40px auto; padding: 0 20px; }
+        .back-link { display: inline-block; margin-bottom: 20px; color: #003366; text-decoration: none; font-weight: bold; font-size: 14px; }
+        .back-link:hover { text-decoration: underline; }
         
-        /* Filter Styles */
-        .filter-box { background: white; padding: 15px; border: 1px solid #ccc; margin-bottom: 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-        .filter-box select { padding: 8px; border: 1px solid #aaa; border-radius: 2px; font-size: 14px; }
-        .filter-box button { background-color: #0056b3; color: white; padding: 8px 15px; border: none; border-radius: 2px; font-weight: bold; cursor: pointer; }
-        .filter-box a { color: #d9534f; text-decoration: none; font-size: 14px; font-weight: bold; margin-left: 10px; }
+        .page-title { font-family: 'Oswald', sans-serif; font-size: 28px; color: #003366; margin-bottom: 20px; border-left: 5px solid #003366; padding-left: 15px;}
+        
+        /* FILTER BOX */
+        .filter-box { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); margin-bottom: 20px; display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
+        .filter-box label { font-weight: bold; font-size: 14px; color: #333; }
+        .filter-box select { padding: 8px 12px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+        .btn-filter { background-color: #003366; color: white; padding: 9px 20px; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; transition: 0.2s;}
+        .btn-filter:hover { background-color: #002244; }
+        .btn-clear { color: #c62828; text-decoration: none; font-size: 14px; font-weight: bold; }
 
-        table { width: 100%; border-collapse: collapse; background: white; border: 1px solid #ccc; }
-        th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #eee; font-size: 14px; }
-        th { background-color: #e9ecef; color: #333; text-transform: uppercase; font-size: 12px; }
-        .status-badge { background: #f8d7da; color: #842029; padding: 4px 8px; border: 1px solid #f5c2c7; border-radius: 2px; font-weight: bold; font-size: 12px; text-transform: uppercase; }
-        .urgent-badge { background: #f0ad4e; color: white; padding: 4px 8px; border-radius: 2px; font-weight: bold; font-size: 12px; text-transform: uppercase; }
-        .btn-view { background-color: #0056b3; color: white; padding: 6px 12px; text-decoration: none; border-radius: 2px; font-weight: bold; font-size: 12px; text-transform: uppercase; }
+        /* TABLE STYLES */
+        table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.05);}
+        th, td { padding: 15px; text-align: left; border-bottom: 1px solid #eee; font-size: 14px; }
+        th { background-color: #f8f9fa; color: #003366; text-transform: uppercase; font-size: 12px; font-weight: bold; letter-spacing: 0.5px;}
+        tr:hover { background-color: #f8fbff; }
+        
+        /* STATUS BADGES */
+        .badge { padding: 5px 10px; border-radius: 4px; font-size: 11px; font-weight: bold; text-transform: uppercase; }
+        .badge-pending { background-color: #fff3cd; color: #856404; }
+        .badge-urgent { background-color: #ffe5b4; color: #d35400; }
+        .badge-cancelled { background-color: #f8d7da; color: #721c24; }
+        .badge-released { background-color: #f8d7da; color: #721c24; }
+        .badge-declined { background-color: #f8d7da; color: #721c24; }
+        
+        .btn-view { background-color: #003366; color: white; padding: 6px 12px; text-decoration: none; border-radius: 4px; font-size: 12px; font-weight: bold; transition: 0.2s; }
+        .btn-view:hover { background-color: #002244; }
+
     </style>
 </head>
 <body>
-    <div class="navbar">
-        <h2>Officer Inbox</h2>
-        <div style="display: flex; align-items: center;">
-            <a href="../notifications.php" class="notif-link">
-                &#128276;
-                <?php 
-                    $unread = getUnreadNotificationCount($pdo, $_SESSION['user_id']);
-                    if ($unread > 0) { echo "<span class='notif-badge'>$unread</span>"; }
-                ?>
-            </a>
-            <a href="../core/handleForms.php?logout=1">Logout</a>
+    <!-- TOP BLUE NAVIGATION -->
+    <div class="top-bar">
+        <h1>Officer Inbox</h1>
+        <div class="top-actions">
+            <a href="../notifications.php" class="icon"><i class="fa-solid fa-bell"></i></a>
+            <a href="../core/handleForms.php?logout=1" class="btn-logout">Logout</a>
         </div>
     </div>
 
     <div class="container">
-        <a href="index.php" class="back-link">&larr; Back to Dashboard</a>
-        <h2 style="color: #333; font-size: 22px; border-left: 4px solid #ad1457; padding-left: 10px;">All Assistance Requests</h2>
+        <a href="officer_dashboard.php" class="back-link">&larr; BACK TO DASHBOARD</a>
+        
+        <h2 class="page-title">All Assistance Requests</h2>
 
-        <!-- FILTER FORM -->
-        <form method="GET" action="requests.php" class="filter-box">
-            <label><strong>Filter by:</strong></label>
-            <select name="filter_status">
-                <option value="">All Statuses</option>
-                <option value="Submitted" <?php echo (isset($_GET['filter_status']) && $_GET['filter_status'] == 'Submitted') ? 'selected' : ''; ?>>Submitted</option>
-                <option value="For Assessment" <?php echo (isset($_GET['filter_status']) && $_GET['filter_status'] == 'For Assessment') ? 'selected' : ''; ?>>For Assessment</option>
-                <option value="Approved" <?php echo (isset($_GET['filter_status']) && $_GET['filter_status'] == 'Approved') ? 'selected' : ''; ?>>Approved</option>
-                <option value="Declined" <?php echo (isset($_GET['filter_status']) && $_GET['filter_status'] == 'Declined') ? 'selected' : ''; ?>>Declined</option>
-                <option value="Released" <?php echo (isset($_GET['filter_status']) && $_GET['filter_status'] == 'Released') ? 'selected' : ''; ?>>Released</option>
-            </select>
+        <!-- FILTERS -->
+        <div class="filter-box">
+            <label>Filter by:</label>
+            <select><option>All Statuses</option></select>
+            <select><option>All Urgencies</option></select>
+            <select><option>All Categories</option></select>
+            <button class="btn-filter">Apply Filter</button>
+            <a href="#" class="btn-clear">Clear Filters</a>
+        </div>
 
-            <select name="filter_urgency">
-                <option value="">All Urgencies</option>
-                <option value="Urgent" <?php echo (isset($_GET['filter_urgency']) && $_GET['filter_urgency'] == 'Urgent') ? 'selected' : ''; ?>>Urgent</option>
-                <option value="Not Urgent" <?php echo (isset($_GET['filter_urgency']) && $_GET['filter_urgency'] == 'Not Urgent') ? 'selected' : ''; ?>>Not Urgent</option>
-            </select>
-
-            <select name="filter_category">
-                <option value="">All Categories</option>
-                <option value="Financial" <?php echo (isset($_GET['filter_category']) && $_GET['filter_category'] == 'Financial') ? 'selected' : ''; ?>>Financial</option>
-                <option value="Medical" <?php echo (isset($_GET['filter_category']) && $_GET['filter_category'] == 'Medical') ? 'selected' : ''; ?>>Medical</option>
-                <option value="Educational" <?php echo (isset($_GET['filter_category']) && $_GET['filter_category'] == 'Educational') ? 'selected' : ''; ?>>Educational</option>
-                <option value="Transportation" <?php echo (isset($_GET['filter_category']) && $_GET['filter_category'] == 'Transportation') ? 'selected' : ''; ?>>Transportation</option>
-            </select>
-
-            <button type="submit">Apply Filter</button>
-            <a href="requests.php">Clear Filters</a>
-        </form>
-
+        <!-- REQUESTS TABLE -->
         <table>
             <thead>
-                <tr><th>Reference No.</th><th>Member Name</th><th>Category</th><th>Urgency</th><th>Status</th><th>Action</th></tr>
+                <tr>
+                    <th>Reference No.</th>
+                    <th>Member Name</th>
+                    <th>Category</th>
+                    <th>Urgency</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
             </thead>
             <tbody>
-                <?php if (count($allRequests) > 0) {
-                    foreach ($allRequests as $row) { ?>
+                <?php if(count($requests) > 0) {
+                    foreach($requests as $row) { 
+                        // Logic para sa badge class
+                        $statusClass = 'badge-pending';
+                        if(strtoupper($row['status']) == 'CANCELLED') $statusClass = 'badge-cancelled';
+                        if(strtoupper($row['status']) == 'RELEASED') $statusClass = 'badge-released';
+                        if(strtoupper($row['status']) == 'DECLINED') $statusClass = 'badge-declined';
+                ?>
                     <tr>
-                        <td><strong><?php echo htmlspecialchars($row['reference_number']); ?></strong></td>
-                        <td><?php echo htmlspecialchars($row['member_name']); ?></td>
+                        <td><strong><?php echo htmlspecialchars($row['reference_number'] ?? 'REQ-0000'); ?></strong></td>
+                        <td><?php echo htmlspecialchars($row['full_name']); ?></td>
                         <td><?php echo htmlspecialchars($row['category']); ?></td>
                         <td>
-                            <?php if ($row['urgency'] == 'Urgent') { ?>
-                                <span class="urgent-badge">URGENT</span>
-                            <?php } else { ?>
-                                Normal
-                            <?php } ?>
+                            <?php if(strtoupper($row['urgency']) == 'URGENT') { ?>
+                                <span class="badge badge-urgent">URGENT</span>
+                            <?php } else { echo htmlspecialchars($row['urgency']); } ?>
                         </td>
-                        <td><span class="status-badge"><?php echo htmlspecialchars($row['status']); ?></span></td>
-                        <td><a href="view-request.php?id=<?php echo $row['id']; ?>" class="btn-view">View</a></td>
+                        <td><span class="badge <?php echo $statusClass; ?>"><?php echo htmlspecialchars($row['status']); ?></span></td>
+                        <td><a href="view-request.php?id=<?php echo $row['id']; ?>" class="btn-view">VIEW</a></td>
                     </tr>
                 <?php } } else { ?>
-                    <tr><td colspan="6" style="text-align: center; padding: 20px;">No requests found.</td></tr>
+                    <tr><td colspan="6" style="text-align:center; padding: 30px; color: #777;">No requests found.</td></tr>
                 <?php } ?>
             </tbody>
         </table>
