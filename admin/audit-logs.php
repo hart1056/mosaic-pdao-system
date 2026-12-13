@@ -7,8 +7,8 @@ if (!isset($_SESSION['user_id'])) { header("Location: ../login.php"); exit(); }
 $currentUser = getUserByID($pdo, $_SESSION['user_id']);
 if ($currentUser['role_id'] == 3 || $currentUser['role_id'] == 4) { header("Location: ../index.php"); exit(); }
 
-// Fetch all audit logs with user names
-$sql = "SELECT l.*, u.full_name FROM Audit_Logs l JOIN Users u ON l.user_id = u.id ORDER BY l.created_at DESC";
+// Fetch Logs
+$sql = "SELECT a.*, u.full_name FROM Audit_Logs a JOIN Users u ON a.user_id = u.id ORDER BY a.created_at DESC LIMIT 100";
 $stmt = $pdo->prepare($sql);
 $stmt->execute();
 $logs = $stmt->fetchAll();
@@ -18,62 +18,46 @@ $logs = $stmt->fetchAll();
 <head>
     <meta charset="UTF-8">
     <title>Audit Logs - MOSAIC</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
-        body { font-family: 'Segoe UI', Arial, sans-serif; background-color: #f4f7f6; margin: 0; }
-        .navbar { background-color: #1565c0; color: white; padding: 20px 40px; display: flex; justify-content: space-between; align-items: center; }
-        .navbar h2 { margin: 0; font-size: 24px; }
-        .navbar a { color: white; text-decoration: none; background-color: #c62828; padding: 10px 20px; border-radius: 5px; font-weight: bold; }
-        
-        /* Bell Icon Style */
-        .notif-link { position: relative; display: inline-block; margin-right: 15px; text-decoration: none; color: white; font-size: 24px; }
-        .notif-badge { position: absolute; top: -5px; right: -10px; background: red; color: white; border-radius: 50%; padding: 2px 6px; font-size: 12px; font-weight: bold; }
-
-        .container { max-width: 1000px; margin: 40px auto; padding: 20px; }
-        .back-link { display: inline-block; margin-bottom: 20px; color: #1565c0; text-decoration: none; font-weight: bold; }
-        h2 { color: #1565c0; }
-        table { width: 100%; border-collapse: collapse; background: white; box-shadow: 0 4px 10px rgba(0,0,0,0.05); border-radius: 10px; overflow: hidden; }
-        th, td { padding: 15px 20px; text-align: left; border-bottom: 1px solid #eee; font-size: 16px; }
-        th { background-color: #e3f2fd; color: #0d47a1; font-weight: bold; }
-        .empty-state { text-align: center; padding: 30px; color: #888; }
+        @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;700&display=swap');
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; background-color: #f4f6f9; margin: 0; color: #333;}
+        .top-bar { background-color: #003366; color: white; padding: 15px 40px; display: flex; justify-content: space-between; align-items: center; }
+        .top-bar h1 { font-family: 'Oswald', sans-serif; font-size: 24px; margin: 0; text-transform: uppercase; letter-spacing: 1px;}
+        .top-actions { display: flex; gap: 15px; align-items: center; }
+        .top-actions .icon { font-size: 20px; color: white; text-decoration: none; }
+        .btn-logout { background-color: #c62828; color: white; padding: 8px 15px; text-decoration: none; border-radius: 4px; font-weight: bold; font-size: 13px;}
+        .container { max-width: 1100px; margin: 40px auto; padding: 0 20px; }
+        .back-link { display: inline-block; margin-bottom: 20px; color: #003366; text-decoration: none; font-weight: bold; font-size: 14px; }
+        h2 { font-family: 'Oswald', sans-serif; font-size: 28px; color: #003366; margin-bottom: 20px; border-left: 5px solid #003366; padding-left: 15px; text-transform: uppercase;}
+        table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.05);}
+        th, td { padding: 15px; text-align: left; border-bottom: 1px solid #eee; font-size: 14px; }
+        th { background-color: #f8f9fa; color: #003366; text-transform: uppercase; font-size: 12px; font-weight: bold; letter-spacing: 0.5px;}
+        tr:hover { background-color: #f8fbff; }
     </style>
 </head>
 <body>
-    <div class="navbar">
-        <h2>System Audit Logs</h2>
-        <div style="display: flex; align-items: center;">
-            <a href="../notifications.php" class="notif-link">
-                &#128276;
-                <?php 
-                    $unread = getUnreadNotificationCount($pdo, $_SESSION['user_id']);
-                    if ($unread > 0) { echo "<span class='notif-badge'>$unread</span>"; }
-                ?>
-            </a>
-            <a href="../core/handleForms.php?logout=1">Logout</a>
+    <div class="top-bar">
+        <h1>Audit Trail</h1>
+        <div class="top-actions">
+            <a href="../notifications.php" class="icon"><i class="fa-solid fa-bell"></i></a>
+            <a href="../core/handleForms.php?logout=1" class="btn-logout">Logout</a>
         </div>
     </div>
-
     <div class="container">
-        <a href="index.php" class="back-link">&larr; Back to Dashboard</a>
-        <h2>Audit Trail (Read-Only)</h2>
-
+        <a href="officer_dashboard.php" class="back-link">&larr; BACK TO DASHBOARD</a>
+        <h2>System Audit Logs</h2>
         <table>
             <thead>
-                <tr>
-                    <th>Date & Time</th>
-                    <th>User</th>
-                    <th>Action Performed</th>
-                </tr>
+                <tr><th>Date & Time</th><th>User</th><th>Action Performed</th></tr>
             </thead>
             <tbody>
-                <?php if(count($logs) > 0) {
-                    foreach ($logs as $log) { ?>
-                    <tr>
-                        <td><?php echo date('M j, Y, g:i a', strtotime($log['created_at'])); ?></td>
-                        <td><?php echo htmlspecialchars($log['full_name']); ?></td>
-                        <td><?php echo htmlspecialchars($log['action']); ?></td>
-                    </tr>
-                <?php } } else { ?>
-                    <tr><td colspan="3" class="empty-state">No logs recorded yet.</td></tr>
+                <?php foreach ($logs as $row) { ?>
+                <tr>
+                    <td><?php echo date('M j, Y, g:i a', strtotime($row['created_at'])); ?></td>
+                    <td><?php echo htmlspecialchars($row['full_name']); ?></td>
+                    <td><?php echo htmlspecialchars($row['action']); ?></td>
+                </tr>
                 <?php } ?>
             </tbody>
         </table>
