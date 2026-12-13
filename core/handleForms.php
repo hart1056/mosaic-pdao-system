@@ -31,10 +31,20 @@ if (isset($_POST['loginBtn'])) {
 
         logAction($pdo, $user['id'], "User logged in");
 
-        if ($user['role_id'] == 1 || $user['role_id'] == 2) { header("Location: ../admin/index.php"); } 
-        else { header("Location: ../index.php"); }
-        exit();
-    } else {
+        if ($user['role_id'] == 1) { 
+            // PDAO Admin
+            header("Location: ../admin/index.php"); 
+        } elseif ($user['role_id'] == 2) {
+            // PDAO Assistant/Officer
+            header("Location: ../admin/officer_dashboard.php");
+        } elseif ($user['role_id'] == 3) {
+            // President
+            header("Location: ../president_dashboard.php");
+        } else { 
+            // Regular Member
+            header("Location: ../index.php"); 
+        }
+        exit();    } else {
         $_SESSION['login_attempts']++;
         header("Location: ../login.php?error=wrong"); exit();
     }
@@ -71,9 +81,17 @@ if (isset($_POST['registerBtn'])) {
     $stmt->execute([$username, $hashed_password, $full_name, $pwd_id]);
     $new_user_id = $pdo->lastInsertId();
 
-    $sql_member = "INSERT INTO Members (user_id, full_name, pwd_id_number, association_id) VALUES (?, ?, ?, ?)";
+       // Kunin ang pangalan ng Barangay para gawing default address
+    $assoc_name_sql = "SELECT name FROM Associations WHERE id = ?";
+    $assoc_name_stmt = $pdo->prepare($assoc_name_sql);
+    $assoc_name_stmt->execute([$assoc_id]);
+    $assoc_data = $assoc_name_stmt->fetch();
+    $assoc_name = $assoc_data ? $assoc_data['name'] : 'Maasin City';
+    $default_address = $assoc_name . ', Maasin City, Southern Leyte';
+
+    $sql_member = "INSERT INTO Members (user_id, full_name, pwd_id_number, association_id, contact_info, address) VALUES (?, ?, ?, ?, ?, ?)";
     $stmt_member = $pdo->prepare($sql_member);
-    $stmt_member->execute([$new_user_id, $full_name, $pwd_id, $assoc_id]);
+    $stmt_member->execute([$new_user_id, $full_name, $pwd_id, $assoc_id, 'Not provided', $default_address]);
 
     // Notify all officers of a new registration
     $officers = $pdo->query("SELECT id FROM Users WHERE role_id IN (1, 2)")->fetchAll();
@@ -405,6 +423,14 @@ if (isset($_POST['createAnnouncementBtn'])) {
         // Get newly created announcement ID
         $announcement_id = $pdo->lastInsertId();
 
+        // AUTO-INSERT SA CALENDAR KUNG MAY EVENT DATE
+        if (!empty($_POST['event_date'])) {
+            $event_date = $_POST['event_date'];
+            $cal_sql = "INSERT INTO Calendar_Events (title, event_date, description, announcement_id) VALUES (?, ?, ?, ?)";
+            $cal_stmt = $pdo->prepare($cal_sql);
+            $cal_stmt->execute([$title, $event_date, $content, $announcement_id]);
+        }
+
         // Prepare photo database insertion
         $photo_sql = "INSERT INTO announcement_photos
                       (announcement_id, file_name)
@@ -699,25 +725,202 @@ if (isset($_POST['deleteEventBtn'])) {
     header("Location: ../admin/calendar.php?success=deleted");
     exit();
 }
+
 // ==========================================
-// 15. HANDLE DELETE DISCUSSION POST
+// 15. HANDLE PIN / UNPIN DISCUSSION POST
+// ==========================================
+if (isset($_POST['pinDiscussionBtn'])) {
+
+    if (
+        !isset($_SESSION['user_id']) ||
+        !in_array((int)$_SESSION['role_id'], [1, 2], true)
+    ) {
+        http_response_code(403);
+        exit('Not allowed.');
+    }
+
+    $post_id = (int)($_POST['post_id'] ?? 0);
+
+    $get_post = $pdo->prepare(
+        "SELECT title, is_pinned FROM Discussion_Posts WHERE id = ?"
+    );
+    $get_post->execute([$post_id]);
+    $post = $get_post->fetch();
+
+    if ($post) {
+        $new_status = $post['is_pinned'] ? 0 : 1;
+
+        $update = $pdo->prepare(
+            "UPDATE Discussion_Posts SET is_pinned = ? WHERE id = ?"
+        );
+        $update->execute([$new_status, $post_id]);
+
+        $action = $new_status ? "Pinned" : "Unpinned";
+
+        logAction(
+            $pdo,
+            $_SESSION['user_id'],
+            "$action Discussion Post: " . $post['title']
+        );
+    }
+
+    header("Location: ../discussion.php");
+    exit();
+}
+// ==========================================
+// 16. HANDLE DELETE DISCUSSION POST
 // ==========================================
 if (isset($_POST['deletePostBtn'])) {
-    $post_id = $_POST['post_id'];
-    $officer_id = $_SESSION['user_id'];
 
-    $get_title = "SELECT title FROM Discussion_Posts WHERE id = ?";
-    $title_stmt = $pdo->prepare($get_title);
-    $title_stmt->execute([$post_id]);
-    $post_data = $title_stmt->fetch();
-    $title = $post_data ? $post_data['title'] : 'Unknown';
+    if (
+        !isset($_SESSION['user_id']) ||
+        !in_array((int)$_SESSION['role_id'], [1, 2], true)
+    ) {
+        http_response_code(403);
+        exit('Not allowed.');
+    }
 
-    $sql = "DELETE FROM Discussion_Posts WHERE id = ?";
+    $post_id = (int)($_POST['post_id'] ?? 0);
+
+    $get_title = $pdo->prepare(
+        "SELECT title FROM Discussion_Posts WHERE id = ?"
+    );
+    $get_title->execute([$post_id]);
+    $post_data = $get_title->fetch();
+
+    if ($post_data) {
+        $sql = "DELETE FROM Discussion_Posts WHERE id = ?";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([$post_id]);
+
+        logAction(
+            $pdo,
+            $_SESSION['user_id'],
+            "Deleted Discussion Post: " . $post_data['title']
+        );
+    }
+
+    header("Location: ../discussion.php");
+    exit();
+}
+// ==========================================
+// 17. HANDLE SUSPEND / UNSUSPEND USER
+// ==========================================
+if (isset($_POST['suspendBtn'])) {
+    $user_id = $_POST['user_id'];
+    $sql = "UPDATE Users SET is_suspended = 1 WHERE id = ?";
     $stmt = $pdo->prepare($sql);
-    $stmt->execute([$post_id]);
+    $stmt->execute([$user_id]);
+    logAction($pdo, $_SESSION['user_id'], "Suspended User ID: " . $user_id);
+    header("Location: ../admin/members.php?success=suspended");
+    exit();
+}
 
-    logAction($pdo, $officer_id, "Deleted Discussion Post: " . $title);
+if (isset($_POST['unsuspendBtn'])) {
+    $user_id = $_POST['user_id'];
+    $sql = "UPDATE Users SET is_suspended = 0 WHERE id = ?";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$user_id]);
+    logAction($pdo, $_SESSION['user_id'], "Unsuspended User ID: " . $user_id);
+    header("Location: ../admin/members.php?success=unsuspended");
+    exit();
+}
 
+// ==========================================
+// 18. HANDLE DELETE USER (Permanent)
+// ==========================================
+if (isset($_POST['deleteUserBtn'])) {
+    $user_id = $_POST['delete_user_id'];
+    
+    // Kunin muna ang pangalan para sa logs
+    $stmt_name = $pdo->prepare("SELECT username FROM Users WHERE id = ?");
+    $stmt_name->execute([$user_id]);
+    $user_data = $stmt_name->fetch();
+    $username = $user_data ? $user_data['username'] : 'Unknown';
+
+    // Delete sa Members table (kung may record)
+    $del_member = "DELETE FROM Members WHERE user_id = ?";
+    $stmt_m = $pdo->prepare($del_member);
+    $stmt_m->execute([$user_id]);
+
+    // Delete sa Users table
+    $del_user = "DELETE FROM Users WHERE id = ?";
+    $stmt_u = $pdo->prepare($del_user);
+    $stmt_u->execute([$user_id]);
+
+    logAction($pdo, $_SESSION['user_id'], "Permanently deleted user: " . $username);
+    header("Location: ../admin/members.php?success=deleted");
+    exit();
+}
+// ==========================================
+// 19. PIN / UNPIN ANNOUNCEMENT
+// ==========================================
+if (isset($_POST['pinAnnouncementBtn'])) {
+    if (!isset($_SESSION['user_id']) || !in_array($_SESSION['role_id'], [1, 2])) {
+        http_response_code(403); exit("Not allowed.");
+    }
+    $id = (int) $_POST['announcement_id'];
+    $pdo->prepare("UPDATE Announcements SET is_pinned = 1 - is_pinned WHERE id = ?")->execute([$id]);
+    logAction($pdo, $_SESSION['user_id'], "Toggled pin on Announcement #" . $id);
+    header("Location: " . ($_SESSION['role_id'] == 2 ? "../admin/officer_dashboard.php" : "../admin/index.php"));
+    exit();
+}
+
+// ==========================================
+// 20. DELETE ANNOUNCEMENT
+// ==========================================
+if (isset($_POST['deleteAnnouncementBtn'])) {
+    if (!isset($_SESSION['user_id']) || !in_array($_SESSION['role_id'], [1, 2])) {
+        http_response_code(403); exit("Not allowed.");
+    }
+    $id = (int) $_POST['announcement_id'];
+    $pdo->prepare("DELETE FROM announcement_photos WHERE announcement_id = ?")->execute([$id]);
+    $pdo->prepare("DELETE FROM Announcements WHERE id = ?")->execute([$id]);
+    logAction($pdo, $_SESSION['user_id'], "Deleted Announcement #" . $id);
+    header("Location: " . ($_SESSION['role_id'] == 2 ? "../admin/officer_dashboard.php" : "../admin/index.php"));
+    exit();
+}
+
+// ==========================================
+// 21. EDIT ANNOUNCEMENT (title & content)
+// ==========================================
+if (isset($_POST['updateAnnouncementBtn'])) {
+    if (!isset($_SESSION['user_id']) || !in_array($_SESSION['role_id'], [1, 2])) {
+        http_response_code(403); exit("Not allowed.");
+    }
+    $id = (int) $_POST['announcement_id'];
+    $title = trim($_POST['title']);
+    $content = trim($_POST['content']);
+    $pdo->prepare("UPDATE Announcements SET title = ?, content = ? WHERE id = ?")->execute([$title, $content, $id]);
+    logAction($pdo, $_SESSION['user_id'], "Edited Announcement #" . $id);
+    header("Location: " . ($_SESSION['role_id'] == 2 ? "../admin/officer_dashboard.php" : "../admin/index.php"));
+    exit();
+}
+// ==========================================
+// 22. PIN / UNPIN DISCUSSION POST (PDAO Officer & Assistant only)
+// ==========================================
+if (isset($_POST['pinDiscussionBtn'])) {
+    if (!isset($_SESSION['user_id']) || !in_array($_SESSION['role_id'], [1, 2])) {
+        http_response_code(403); exit("Not allowed.");
+    }
+    $post_id = (int) $_POST['post_id'];
+    $pdo->prepare("UPDATE Discussion_Posts SET is_pinned = IF(is_pinned = 1, 0, 1) WHERE id = ?")->execute([$post_id]);
+    logAction($pdo, $_SESSION['user_id'], "Toggled pin on Discussion Post #" . $post_id);
+    header("Location: ../discussion.php");
+    exit();
+}
+
+// ==========================================
+// 23. DELETE DISCUSSION POST (PDAO Officer & Assistant only)
+// ==========================================
+if (isset($_POST['deletePostBtn'])) {
+    if (!isset($_SESSION['user_id']) || !in_array($_SESSION['role_id'], [1, 2])) {
+        http_response_code(403); exit("Not allowed.");
+    }
+    $post_id = (int) $_POST['post_id'];
+    // replies and ticket attachments are removed automatically (ON DELETE CASCADE)
+    $pdo->prepare("DELETE FROM Discussion_Posts WHERE id = ?")->execute([$post_id]);
+    logAction($pdo, $_SESSION['user_id'], "Deleted Discussion Post #" . $post_id);
     header("Location: ../discussion.php");
     exit();
 }
