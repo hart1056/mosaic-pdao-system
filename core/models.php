@@ -98,7 +98,6 @@ function getAssociationId($pdo, $user_id) {
     return $stmt->fetchColumn();
 }
 
-// Can the logged-in user approve/reject this pending registration?
 function canManageRegistration($pdo, $target_id) {
     $role = $_SESSION['role_id'] ?? 0;
     if (!in_array($role, [1, 2, 3])) return false;
@@ -119,6 +118,37 @@ function getActiveMembersByAssociation($pdo, $association_id) {
         WHERE m.association_id = ? AND u.role_id = 4 AND u.account_status = 'Active'
         ORDER BY m.full_name");
     $stmt->execute([$association_id]);
+    return $stmt->fetchAll();
+}
+// Helper para malaman kung President ba ang naka-login
+function isPresident($pdo, $user_id) {
+    $stmt = $pdo->prepare("SELECT role_id FROM Users WHERE id = ?");
+    $stmt->execute([$user_id]);
+    return $stmt->fetchColumn() == 3;
+}
+
+function getAllMembersByAssociation($pdo, $association_id) {
+    $sql = "SELECT m.*, u.username, u.account_status 
+            FROM Members m 
+            JOIN Users u ON m.user_id = u.id 
+            WHERE m.association_id = ? 
+            ORDER BY m.full_name ASC";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$association_id]);
+    return $stmt->fetchAll();
+}
+// Get only pending members of a specific association
+function getPendingMembersByAssociation($pdo, $association_id) {
+    $sql = "SELECT m.*, u.username, u.account_status
+            FROM Members m
+            JOIN Users u ON m.user_id = u.id
+            WHERE m.association_id = ?
+            AND u.account_status = 'Pending'
+            ORDER BY m.full_name ASC";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$association_id]);
+
     return $stmt->fetchAll();
 }
 ?>
