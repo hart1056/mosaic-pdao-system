@@ -12,7 +12,7 @@ $events = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $formatted_events = [];
 foreach ($events as $event) {
     $formatted_events[] = [
-        'title' => $event['title'], // Ibalik ang title para sa Full Calendar
+        'title' => $event['title'], 
         'start' => $event['start'],
         'extendedProps' => [
             'tooltip' => $event['title'] . ': ' . $event['description']
